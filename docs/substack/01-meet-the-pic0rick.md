@@ -45,7 +45,7 @@ header and uses an **MD1213 + TC6320** pair (driver + MOSFET pair) to drive a th
 (positive, negative, and an active damping phase that stops the transducer
 ringing).
 
-**The HV board** generates the **±25 V** rails the pulser needs.
+**The HV board** generates the **±24 V** rails the pulser needs.
 
 The double header on the main board is free for [add-ons](https://un0rick.cc/pmods) — a VGA output, a
 [multiplexer](https://un0rick.cc/max14866) for multi-element probes, PSRAM. (Yes, the headers aren't strictly
@@ -53,7 +53,7 @@ PMODs: I needed 5 V on them.)
 
 ```
 Transducer
-   ├──► TX: Pico PIO → MD1213 + TC6320 → ±25 V three-level pulse
+   ├──► TX: Pico PIO → MD1213 + TC6320 → ±24 V three-level pulse
    └──► RX: T/R protection → AD8331 (gain ← MCP4812 DAC)
             → 60 Msps 10-bit ADC → PIO + DMA (8000 samples) → USB → Python
 ```
@@ -85,7 +85,7 @@ If you prefer it small, the whole thing fits within a game-card footprint:
 
 ![A compact assembly](https://raw.githubusercontent.com/kelu124/pic0rick/main/docs/images/compact_assembly.jpg)
 
-> **Safety note.** The HV board makes ±25 V and the pulser switches it in tens
+> **Safety note.** The HV board makes ±24 V and the pulser switches it in tens
 > of nanoseconds. That isn't mains-dangerous, but it will happily kill a
 > pin of your Pico if a header is misaligned. Power up with the transducer
 > connected and don't probe the pulser output with a bare scope input.
