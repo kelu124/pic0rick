@@ -29,12 +29,19 @@ FLAG_PROCESSING_DROP = 1 << 1
 FLAG_USB_DROP = 1 << 2
 FLAG_SELFTEST = 1 << 3
 FLAG_PULSER_ARMED = 1 << 4
+FLAG_MUX_STEP = 1 << 5  # fw >= 0.1.13: captured by a `stream start ... mux`
 SELFTEST_CASE_SHIFT = 8
+MUX_STEP_SHIFT = 8  # bits 8..15: self-test case OR mux step (never both)
 SELFTEST_NAMES = (
     "zero", "dc", "sinusoid", "am", "two-bursts", "impulse", "clipping",
 )
 
 MAX_SAMPLE_COUNT = 8000  # raw depth; envelope/alaw use 4096
+
+# Mux-sequence limits of the DSP firmware (>= 0.1.13, MUX build): MAX14866
+# devices in one daisy chain, and steps in one sequence (8-bit step index).
+MUX_MAX_CHAIN = 16
+MUX_MAX_STEPS = 256
 
 STATUS_STAGE_NAMES = (
     "preprocess", "forward_fft", "mask", "inverse_fft", "magnitude", "alaw",
@@ -73,6 +80,20 @@ class FrameHeader:
         if not (self.flags & FLAG_SELFTEST):
             return None
         return (self.flags >> SELFTEST_CASE_SHIFT) & 0xFF
+
+    @property
+    def mux_step(self):
+        """Index of the mux-sequence step this frame was captured on, or None.
+
+        Set only on frames of a ``stream start <type> <rate> mux`` stream
+        (DSP firmware >= 0.1.13). The step indexes the sequence loaded with
+        ``mux seq add`` (see ``Pic0rick.load_mux_sequence``), so
+        ``sequence[frame.header.mux_step]`` gives the words that were latched
+        into the MAX14866 chain for this capture.
+        """
+        if not (self.flags & FLAG_MUX_STEP):
+            return None
+        return (self.flags >> MUX_STEP_SHIFT) & 0xFF
 
 
 @dataclasses.dataclass(frozen=True)

@@ -160,18 +160,25 @@ class Pic0rick:
         ans = self.sread()
         return ans
 
-    def write_mux(self, value):
-        """Load the MAX14866 mux shift register (write mux).
+    def write_mux(self, *values):
+        """Load the MAX14866 mux shift register(s) (write mux).
 
-        Firmware parses the argument as hexadecimal (strtol base 16), so an int
-        is sent as an uppercase hex string. A string is passed through verbatim,
-        allowing an explicit "0x" prefix if desired.
+        Firmware parses each argument as hexadecimal, so an int is sent as an
+        uppercase hex string. A string is passed through verbatim, allowing an
+        explicit "0x" prefix if desired.
+
+        Several values drive a daisy chain of MAX14866 (DOUT -> DIN): one value
+        per device, device 0 (the one wired to the Pico) first; all are shifted
+        in and latched with a single LE pulse. More than one value needs the
+        DSP firmware >= 0.1.13 (the stdio build takes exactly one).
 
         Args:
-            value: mux pattern as an int, or a hex string (e.g. 0xFFFF or "FFFF").
+            *values: mux pattern(s) as ints, or hex strings (e.g. 0xFFFF or "FFFF").
         """
-        arg = format(value, "X") if isinstance(value, int) else str(value)
-        self.ser.write(bytearray("write mux " + arg + "\n", "ascii"))
+        if not values:
+            raise ValueError("write_mux needs at least one value")
+        args = [format(v, "X") if isinstance(v, int) else str(v) for v in values]
+        self.ser.write(bytearray("write mux " + " ".join(args) + "\n", "ascii"))
         ans = self.sread()
         return ans
 
@@ -281,6 +288,120 @@ class Pic0rick:
             return []
         self.ser.write(b"pulser disarm\n")
         return self.sread()
+
+    # ------------------------------------------------------------------
+    # Mux-sequence streaming (DSP firmware >= 0.1.13, MUX build).
+    # ------------------------------------------------------------------
+
+    def _dsp_ok(self, command):
+        """Send one DSP-build text command; return its reply line, or raise
+        RuntimeError if the firmware answered anything but ``OK ...``."""
+        self.ser.reset_input_buffer()
+        self.ser.write((command + "\n").encode("ascii"))
+        reply = self.ser.readline().decode("utf-8", "replace").strip()
+        self.last_reply = reply
+        if not reply.startswith("OK"):
+            raise RuntimeError("%r failed: %s" % (command, reply or "no reply"))
+        return reply
+
+    @staticmethod
+    def _parse_ints(reply):
+        """``OK key=1 key2=2 ...`` -> {"key": 1, "key2": 2} (int fields only)."""
+        return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", reply)}
+
+    def mux_seq_info(self):
+        """Stored mux sequence: dict with chain, steps, max_chain, max_steps."""
+        return self._parse_ints(self._dsp_ok("mux seq"))
+
+    def mux_seq_get(self, step):
+        """The words (one per device, device 0 first) of a stored step."""
+        reply = self._dsp_ok("mux seq get %d" % int(step))
+        words = reply.split("words=", 1)[1]
+        return [int(w, 16) for w in words.split()]
+
+    def load_mux_sequence(self, steps):
+        """Upload a mux scan sequence for ``start_stream(..., mux=True)``.
+
+        Args:
+            steps: list of steps. Each step is a list with one 16-bit word per
+                MAX14866 in the daisy chain, device 0 (wired to the Pico) first;
+                a bare int is a one-device step. All steps must have the same
+                length, which becomes the firmware's ``mux chain``.
+
+        Replaces whatever sequence the firmware held. Returns ``mux_seq_info()``.
+        During the stream, ``frame.header.mux_step`` is the index into
+        ``steps`` of the words latched for that frame.
+        """
+        from pic0rick import dsp
+        rows = [[s] if isinstance(s, int) else [int(w) for w in s]
+                for s in steps]
+        if not rows:
+            raise ValueError("empty mux sequence")
+        chain = len(rows[0])
+        if any(len(r) != chain for r in rows):
+            raise ValueError("every step needs one word per device "
+                             "(all steps the same length)")
+        if not 1 <= chain <= dsp.MUX_MAX_CHAIN:
+            raise ValueError("chain must be 1..%d devices" % dsp.MUX_MAX_CHAIN)
+        if len(rows) > dsp.MUX_MAX_STEPS:
+            raise ValueError("at most %d steps" % dsp.MUX_MAX_STEPS)
+        if any(not 0 <= w <= 0xFFFF for r in rows for w in r):
+            raise ValueError("mux words are 16-bit (0..0xFFFF)")
+        self._dsp_ok("mux chain %d" % chain)
+        self._dsp_ok("mux seq clear")
+        for r in rows:
+            self._dsp_ok("mux seq add " + " ".join("%04X" % w for w in r))
+        return self.mux_seq_info()
+
+    def start_stream(self, payload="envelope", rate_hz=10, mux=False):
+        """Start a DSP-build stream; read it with read_stream_frame().
+
+        Args:
+            payload: 'raw', 'envelope' or 'alaw'.
+            rate_hz: frames per second (firmware limits: raw 100, envelope 50,
+                     alaw 70).
+            mux: walk the sequence loaded with load_mux_sequence(): step i is
+                 latched before capture i, and each frame's
+                 ``header.mux_step`` says which step it was captured on. With K
+                 steps every step comes round at rate_hz / K.
+
+        Returns the firmware's ``OK stream started ...`` line. End the stream
+        with stop_stream(): the firmware ignores every other command while a
+        stream runs.
+        """
+        from pic0rick import dsp
+        command = "stream start %s %d" % (payload, int(rate_hz))
+        if mux:
+            command += " mux"
+        reply = self._dsp_ok(command)
+        self._stream_reader = dsp.FrameReader(self.ser)
+        return reply
+
+    def read_stream_frame(self):
+        """Next `dsp.Frame` of the stream started with start_stream()."""
+        reader = getattr(self, "_stream_reader", None)
+        if reader is None:
+            raise RuntimeError("no stream running (call start_stream first)")
+        return reader.read_frame()
+
+    def stop_stream(self, timeout=5.0):
+        """Stop the stream; skip the frames still in flight and return the
+        ``OK stream stopped drops=N`` line."""
+        reader = getattr(self, "_stream_reader", None)
+        self._stream_reader = None
+        buf = bytearray(reader.buffer) if reader is not None else bytearray()
+        self.ser.write(b"stream stop\n")
+        pattern = re.compile(rb"(OK stream (?:already )?stopped[^\r\n]*)\r?\n")
+        deadline = time.time() + timeout
+        while True:
+            m = pattern.search(buf)
+            if m:
+                self.last_reply = m.group(1).decode("utf-8", "replace")
+                return self.last_reply
+            if time.time() > deadline:
+                raise TimeoutError("no 'OK stream stopped' reply")
+            del buf[:-256]  # the reply line is short: keep only the tail
+            buf.extend(self.ser.read(4096))
 
     def _stdio_read_raw(self):
         """stdio build: `start acq` + `read`, wrapped as a raw `dsp.Frame`."""

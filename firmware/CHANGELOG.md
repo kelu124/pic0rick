@@ -8,6 +8,30 @@ This file and `version.yaml` are the version record — editing them does not
 itself trigger a version bump. Every firmware version bump must add an entry
 here (see `docs/claude/README.md`).
 
+## 0.1.13 — 2026-12-11
+- **Mux-sequence streaming (DSP build, MUX):** a stream can now switch the
+  MAX14866 mux between shots without losing its frame rate.
+  - `mux chain <1..16>` sets the number of daisy-chained MAX14866 (DOUT → DIN,
+    shared SCLK/LE); `mux seq clear` / `mux seq add <hex>…` / `mux seq` /
+    `mux seq get <i>` manage a scan table of up to 256 steps, one 16-bit word
+    per device (device 0 = wired to the Pico). Pure logic in `max/mux_seq.c`.
+  - `stream start <type> <rate> mux` latches step 0, then latches step `i+1`
+    as soon as capture `i`'s DMA completes (between shots, never during the
+    pulse/echo window), with a 1 ms settle guard before the next capture. A
+    capture that was not queued is retried on the same step.
+  - Frames of such a stream set flag bit 5 (`U4RK_FLAG_MUX_STEP`) and carry
+    the step in flag bits 8–15 (shared with the self-test case, never both).
+    Protocol version unchanged (`1`): older hosts ignore the bit.
+  - `write mux` takes 1–16 words; several words go through the new
+    `max14866_write_chain()` (one LE pulse for the whole chain), a single word
+    keeps the original `max14866_write()` path. Words are now validated as hex
+    (`ERR ARG` instead of silently writing 0).
+  - `version` reports the limits: `mux: enabled (MAX14866, seq chain<=16
+    steps<=256)`; `help` lists the new commands.
+- `send_version` no longer sends past its 512-byte buffer if the text is
+  truncated (it used the untruncated `snprintf` length).
+- Not yet verified on hardware (compile-tested on all six variants).
+
 ## 0.1.11 — 2026-09-13
 - **Fix MUX/pulser PIO1 state-machine conflict (no-echo on MUX builds):**
   `max14866_init` hardcoded PIO1 `sm0`, but the shared pulser

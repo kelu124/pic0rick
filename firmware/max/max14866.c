@@ -62,6 +62,30 @@ void max14866_write(uint16_t data)
 }
 
 //---------------------------------------------------------------------------
+// MAX DAISY-CHAIN WRITE FUNCTION
+//---------------------------------------------------------------------------
+bool max14866_write_chain(const uint16_t *words, uint32_t count)
+{
+    if (words == NULL || count == 0u || count > MAX14866_MAX_CHAIN) {
+        return false;
+    }
+    max14866_wait_idle(pio_max, sm4);
+    // The first word shifted in ends up furthest down the chain: send the
+    // last device's word first. The program shifts MSB first with a 16-bit
+    // autopull, so each word goes in the top half of the FIFO entry.
+    for (uint32_t i = count; i-- > 0u;) {
+        pio_sm_put_blocking(pio_max, sm4, (uint32_t)words[i] << 16);
+    }
+    max14866_wait_idle(pio_max, sm4);
+    // One LE pulse latches every device at once (same width as
+    // max14866_write).
+    gpio_put(MAX14866_SPI_LE, 0);
+    busy_wait_us_32(10);
+    gpio_put(MAX14866_SPI_LE, 1);
+    return true;
+}
+
+//---------------------------------------------------------------------------
 // MAX SET FUNCTION
 //---------------------------------------------------------------------------
 void max14866_set(const char *input) {

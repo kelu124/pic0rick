@@ -42,6 +42,13 @@ sets `self.uid` from the fw >= 0.1.12 connect banner or `version()["uid"]`.
   - **DSP-build gain/pulse helpers:** `set_gain(n)` (`dac write`),
     `configure_pulse(neg,damp,pos,order)`, `arm_pulser()`, `disarm_pulser()` —
     used by `example_simple.ipynb` and `ndt_acquisition.from_probe()`.
+  - **Mux-sequence streaming (py 0.1.10, fw >= 0.1.13, DSP+MUX):**
+    `load_mux_sequence(steps)` (one word per chained MAX14866 per step, device 0
+    first; sends `mux chain` + `mux seq clear` + `mux seq add`),
+    `mux_seq_info()`, `mux_seq_get(i)`, `start_stream(payload, rate_hz,
+    mux=False)` → `read_stream_frame()` → `stop_stream()` (skips frames still in
+    flight until `OK stream stopped`). Each frame's `header.mux_step` indexes
+    `steps`. `write_mux(*words)` writes a whole chain (stdio fw: one word).
 - `pic0rick/ndt_acquisition.py` — the real logic. `UltrasonicAcquisition`
   dataclass + `from_probe`, `detect_echoes`, `calibrate`, `amplitude`, `plot`,
   `info`, and HDF5 `save_h5`/`load_h5`. Hardware import is **lazy** (`get_probe`)
@@ -88,3 +95,9 @@ sets `self.uid` from the fw >= 0.1.12 connect banner or `version()["uid"]`.
   FrameReader+CRC, A-law decode, parse_status; length-agnostic for read_raw 8000
   / read_fft 4096) and `Pic0rick.status()/capture()/read_fft()/read_raw()`.
   Dropped the onboard tool's hard EXPECTED_FIRMWARE gate. Verified on hardware.
+- 2026-12-11: v0.1.10 — mux-sequence streaming (fw >= 0.1.13):
+  `Pic0rick.load_mux_sequence(steps)` / `mux_seq_info()` / `mux_seq_get(i)`,
+  `start_stream(payload, rate_hz, mux=False)` / `read_stream_frame()` /
+  `stop_stream()`, `write_mux(*words)` for a MAX14866 daisy chain, and
+  `dsp.FrameHeader.mux_step` (flag bit 5 + bits 8–15). Tested against a fake
+  serial port emulating the firmware replies; not on hardware.

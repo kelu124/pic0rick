@@ -77,7 +77,8 @@ REPL:
 - Commands: `status`, `help`, `version`, `reboot-dfu`, `pulser arm|disarm`,
   `pulse config …`, `dac write <0..1023>`, `dsp scale|selftest`,
   `acq raw|envelope|alaw`, `stream start|stop`, `write/set/clear mux` (MUX
-  builds), legacy `start acq` / `read`.
+  builds), `mux chain` / `mux seq [clear|add|get]` + `stream start … mux`
+  (MUX builds, fw >= 0.1.13), legacy `start acq` / `read`.
 - Data is returned as 64-byte-header binary frames (raw=type1 uint16,
   envelope=type2 f32, alaw=type3 u8) — e.g. `acq raw` → `OK capture started …`
   then a 64-byte header + 8192-byte payload (8256 B total for 4096 samples).

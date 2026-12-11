@@ -30,6 +30,16 @@ discoveries logged since.
 - [ ] **[mixed]** `SAMPLE_COUNT` is hardcoded to 8000 in `firmware/adc/adc.h`.
   Decide whether to expose it as a serial command (needs a runtime-sized DMA
   buffer) or keep it a compile-time constant; document the choice. (was Q4)
+- [ ] **[maintainer]** Hardware-verify mux-sequence streaming (fw 0.1.13, DSP +
+  MUX), only compile-tested so far: (1) `mux seq add` a few steps, `stream
+  start alaw 70 mux` — frames' `mux_step` cycles 0..k-1 with no gaps beyond
+  real drops; (2) scope LE (GPIO20) against OE (GPIO17): LE pulses after the
+  capture, never inside the pulse/echo window; (3) echo present on each
+  selected element; (4) a two-board chain (`mux chain 2`) latches the right
+  word into each board (device 0 = nearest the Pico). Also confirm the 1 ms
+  settle guard (`U4RK_MUX_SETTLE_US`) against the MAX14866 switch timing, and
+  whether the driver's 1 Mbit/s clock / 10 µs LE pulse can be tightened
+  (found 2026-12-11).
 
 ## Hardware
 
@@ -87,7 +97,10 @@ discoveries logged since.
   `ndt_acquisition.py` (`UltrasonicAcquisition`) never selects a mux channel.
   For multi-element / array probing, integrate mux selection into the
   acquisition sequence. Needs a decision on the intended channel-map semantics
-  (found 2026-09-12 during firmware↔Python parity check).
+  (found 2026-09-12 during firmware↔Python parity check). *Partly addressed
+  2026-12-11:* the DSP build can now walk a mux scan table during a stream
+  (`Pic0rick.load_mux_sequence` + `start_stream(..., mux=True)`, fw 0.1.13 /
+  py 0.1.10); `ndt_acquisition.py` still does not use it.
 - [ ] **[maintainer]** Document the MAX14866 mux bit-map: which bits in the
   16-bit `write mux` word map to which physical switch/channel. Needed before
   `write_mux` can be used meaningfully from Python (found 2026-09-12).

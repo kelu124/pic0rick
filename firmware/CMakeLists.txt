@@ -255,7 +255,10 @@ if(DSP)
     # DAC (max/dac.c) and the mainline PIO ADC/pulser (adc/adc.c) are not used.
     if(MUX)
         pico_generate_pio_header(adc-pulse ${CMAKE_CURRENT_LIST_DIR}/max/max14866.pio)
-        target_sources(adc-pulse PRIVATE ${CMAKE_CURRENT_LIST_DIR}/max/max14866.c)
+        target_sources(adc-pulse PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/max/max14866.c
+            ${CMAKE_CURRENT_LIST_DIR}/max/mux_seq.c
+        )
         target_compile_definitions(adc-pulse PRIVATE MUX=1)
         message(STATUS "MUX (MAX14866) support: ENABLED (DSP build)")
     else()
