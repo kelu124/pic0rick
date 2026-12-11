@@ -5,6 +5,14 @@ finished. Each entry links to its commit log in `docs/claude/commits/`.
 
 ---
 
+## 2026-12-11
+
+- **Mux-sequence streaming** (fw 0.1.13, py 0.1.10): DSP+MUX builds walk a
+  scan table (≤ 16 chained MAX14866, ≤ 256 steps) during a stream, switching
+  between shots, and tag each frame with its step. Compile-tested only;
+  hardware check is in `TODO.md`. See
+  `commits/2026-12-11-mux-sequence-stream.md`.
+
 ## 2026-10-24
 
 - **Board UID + stdio/DSP auto-detect** (fw 0.1.12, py 0.1.9). See

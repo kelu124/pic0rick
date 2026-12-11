@@ -127,6 +127,13 @@ OK commands=status|help|pulser arm|pulser disarm|pulse config <negative_ns> <dam
 | `dsp selftest` | `OK selftest frames=21 cases=7` (then 21 binary frames) |
 | `acq <type>` | `OK capture started type=<type>` (then 1 binary frame) |
 | `stream start <type> <rate>` | `OK stream started type=<type> rate=<rate>` (then binary frames until `stream stop`) |
+| `stream start <type> <rate> mux` (MUX builds, fw ≥ 0.1.13) | `OK stream started type=<type> rate=<rate> mux_chain=<n> mux_steps=<k>` — walks the mux sequence, see §6 |
+| `write mux <hex> [<hex>…]` (MUX builds) | `OK mux=<w0> <w1> …` (4-digit hex, device 0 first; several words need fw ≥ 0.1.13) |
+| `mux chain <n>` (fw ≥ 0.1.13) | `OK mux chain=<n> steps=<k>` (changing `n` clears the sequence) |
+| `mux seq` | `OK mux chain=<n> steps=<k> max_chain=16 max_steps=256` |
+| `mux seq clear` | `OK mux seq steps=0` |
+| `mux seq add <hex>…` | `OK mux seq step=<i> steps=<k>` (exactly `n` words) |
+| `mux seq get <i>` | `OK mux step=<i> words=<w0> <w1> …` |
 | `stream stop` | `OK stream stopped drops=N` (or `OK stream already stopped` if not streaming) |
 | `start acq` (legacy) | `OK legacy acquisition started` |
 | `read` (legacy) | `OK raw-hex 4096` followed by 4096 comma-separated 3-hex-digit samples |
@@ -145,6 +152,7 @@ Failures are `ERR <code> <message>`:
 | `COMMAND` | Unknown command. |
 | `LINE` | Command line too long. |
 | `NO_DATA` | `read` issued before any acquisition completed. |
+| `MUX` | `stream start … mux` with no mux sequence loaded. |
 
 ---
 
@@ -190,10 +198,14 @@ followed by its payload. Layout (from `u4rk_serialize_header`):
 | 2 | `USB_DROP` | At least one USB drop has occurred since boot. |
 | 3 | `SELFTEST` | This frame is a deterministic self-test vector. |
 | 4 | `PULSER_ARMED` | The pulser was armed for this capture. |
-| 8–15 | self-test case | For self-test frames, the case index (0–6) lives in the high byte. |
+| 5 | `MUX_STEP` | Captured by a `stream start … mux` stream (fw ≥ 0.1.13). |
+| 8–15 | self-test case / mux step | `SELFTEST` frames: the case index (0–6). `MUX_STEP` frames: the mux-sequence step (0–255). The two never occur together. |
 
 So a self-test A-law frame for case 2 (`sinusoid`) that saturated would show
-`flags = 0x0209` (`0x0200` case=2, `0x08` SELFTEST, `0x01` ALAW_SATURATED).
+`flags = 0x0209` (`0x0200` case=2, `0x08` SELFTEST, `0x01` ALAW_SATURATED), and
+a mux-stream frame captured on step 3 with the pulser armed shows
+`flags = 0x0330` (`0x0300` step=3, `0x20` MUX_STEP, `0x10` PULSER_ARMED).
+Hosts that predate bit 5 ignore it, so the header stays protocol version `1`.
 
 ---
 
@@ -225,6 +237,40 @@ sinusoid     nrms=8.389e-08 peak_delta=0 alaw_delta=0
 
 ---
 
+## 6. Mux-sequence streaming (MUX builds, fw ≥ 0.1.13)
+
+For a daisy chain of MAX14866 mux boards (DOUT → DIN, shared SCLK/LE) the DSP
+build can switch the mux between the shots of a stream, so a scan over many
+elements keeps the stream's frame rate.
+
+1. `mux chain <n>` — number of MAX14866 in the chain (1–16).
+2. `mux seq clear`, then one `mux seq add <w0> … <w(n-1)>` per step (up to
+   256 steps). Word `i` is for device `i`, **device 0 being the one wired to the
+   Pico**; the firmware shifts the last device's word first and latches the
+   whole chain with one LE pulse. Words are raw 16-bit MAX14866 patterns (the
+   bit → switch map is the board's, the firmware does not interpret it).
+3. `stream start <type> <rate> mux` — latches step 0, then for every capture:
+   capture on step `i` → as soon as its DMA completes, latch step `i+1`
+   (wrapping to 0) → the next capture, one stream period later. The switches
+   therefore change between shots, never during the pulse or the echo window.
+   A capture that could not be taken or queued is retried on the same step.
+4. Every frame of that stream has `MUX_STEP` (bit 5) set and its step index in
+   flag bits 8–15; `sequence[step]` (the words the host loaded) is what the
+   chain held for that frame.
+
+Timing: writing the chain takes about 16 µs per device at the driver's 1 Mbit/s
+plus a 10 µs LE pulse (≈ 270 µs for 16 devices), done once per frame on core 0
+between captures — the stream rate limits (raw 100 Hz, envelope 50 Hz, A-law
+70 Hz) are unchanged. With `k` steps, each step comes round at `rate / k`.
+The firmware also waits at least 1 ms after a latch before the next capture (a
+conservative guard; at the rate limits the period is already ≥ 10 ms).
+
+The sequence cannot be changed while a stream runs (only `stream stop` is
+accepted). `version` reports the limits on its `mux:` line
+(`enabled (MAX14866, seq chain<=16 steps<=256)`).
+
+---
+
 ## Parsing helpers
 
 The host library `python/pic0rick/dsp.py` parses this protocol:
@@ -239,6 +285,27 @@ The host library `python/pic0rick/dsp.py` parses this protocol:
 
 From the device driver: `Pic0rick.status()`, `.read_fft()`, `.read_raw()`,
 `.capture(payload)` (see `docs/claude/python-host-tools.md`).
+
+Mux-sequence streaming (§6, python ≥ 0.1.10): `Frame.header.mux_step` (step
+index, or `None`), `Pic0rick.load_mux_sequence(steps)`, `.mux_seq_info()`,
+`.mux_seq_get(i)`, `.start_stream(payload, rate_hz, mux=True)`,
+`.read_stream_frame()`, `.stop_stream()`:
+
+```python
+from pic0rick.device import Pic0rick
+
+p = Pic0rick()
+# 2 chained boards, one word each per step (illustrative patterns: the
+# MAX14866 bit -> TR channel map of the mux board is not documented yet)
+steps = [[0x0001, 0x0000], [0x0002, 0x0000], [0x0000, 0x0001]]
+p.load_mux_sequence(steps)
+p.arm_pulser()
+p.start_stream("alaw", 70, mux=True)
+for _ in range(30):
+    frame = p.read_stream_frame()
+    words = steps[frame.header.mux_step]   # what the chain held for this frame
+p.stop_stream()
+```
 
 > This spec was written for the retired `experiments/onboard_dsp/` firmware; that
 > firmware is now the mainline `-DDSP` build (`firmware/dsp` + `firmware/hw`).

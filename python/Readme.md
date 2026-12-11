@@ -38,6 +38,32 @@ macOS) and wraps the firmware's three text commands:
 `Fech = 60e6` (60 MS/s) is stored on the instance. `verbose`/`logging` options
 echo or append the raw serial exchange to a log file.
 
+#### Mux-sequence streaming (DSP firmware ≥ 0.1.13, MUX build)
+With one or more MAX14866 mux boards daisy-chained (DOUT → DIN), a stream can
+switch the mux between shots: load a scan table, stream with `mux=True`, and
+read which step each frame was captured on from `frame.header.mux_step`.
+
+```python
+from pic0rick.device import Pic0rick
+
+p = Pic0rick()
+# one word per chained board per step, board 0 (wired to the Pico) first;
+# illustrative patterns: the bit -> TR channel map is not documented yet
+steps = [[0x0001, 0x0000], [0x0002, 0x0000], [0x0000, 0x0001]]
+p.load_mux_sequence(steps)          # up to 16 boards, 256 steps
+p.arm_pulser()
+p.start_stream("alaw", 70, mux=True)
+for _ in range(30):
+    frame = p.read_stream_frame()
+    print(frame.header.sequence, frame.header.mux_step, steps[frame.header.mux_step])
+p.stop_stream()
+```
+
+The firmware latches step `i+1` right after capture `i` completes, so the
+stream rate is unchanged; each step comes round at `rate / len(steps)`.
+`write_mux(w0, w1, …)` writes a whole chain once (one-shot captures). Protocol
+details: `docs/dsp_output_formats.md` §6.
+
 ### `pic0rick/ndt_acquisition.py` — capture + analysis + storage
 The workhorse. Importing `pic0rick.device` is **lazy** (via `get_probe()`), so
 this module is fully usable for offline analysis on a machine with no hardware.
