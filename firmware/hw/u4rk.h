@@ -53,7 +53,13 @@ enum {
     U4RK_FLAG_USB_DROP = 1u << 2,
     U4RK_FLAG_SELFTEST = 1u << 3,
     U4RK_FLAG_PULSER_ARMED = 1u << 4,
+    /* Captured during a `stream start ... mux` stream; the mux-sequence step
+     * latched for this capture is in bits 8..15. */
+    U4RK_FLAG_MUX_STEP = 1u << 5,
+    /* Bits 8..15 carry the self-test case (SELFTEST frames) or the mux step
+     * (MUX_STEP frames); the two never occur together. */
     U4RK_FLAG_SELFTEST_CASE_SHIFT = 8,
+    U4RK_FLAG_MUX_STEP_SHIFT = 8,
 };
 
 typedef enum {

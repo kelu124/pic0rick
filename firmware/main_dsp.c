@@ -20,6 +20,7 @@
 #include "version_git.h"
 #ifdef MUX
 #include "max/max14866.h"
+#include "max/mux_seq.h"
 #endif
 
 #define U4RK_COMMAND_BUFFER_SIZE 160u
@@ -66,6 +67,28 @@ static uint32_t usb_session_id = 1u;
 static bool usb_was_mounted;
 
 static uint16_t legacy_read_buffer[U4RK_MAX_SAMPLE_COUNT];
+
+#ifdef MUX
+/* Minimum time between latching a new mux step and the next capture. A
+ * conservative guard, not a datasheet figure: the step is latched right after
+ * the previous capture's DMA completes, so at the stream rate limits (<= 100
+ * Hz, >= 10 ms period) it never delays a capture. */
+#define U4RK_MUX_SETTLE_US 1000u
+
+/* Mux-sequence streaming (`stream start <type> <rate> mux`): step i is
+ * latched before capture i, the next step right after capture i completes,
+ * and each frame carries its step in the header flags. */
+static mux_seq_t mux_seq;
+static bool mux_seq_streaming;  /* the active stream walks mux_seq */
+static uint32_t mux_step;       /* step currently latched into the chain */
+static uint64_t mux_ready_us;   /* earliest capture after the last latch */
+
+static void mux_latch_step(uint32_t index) {
+    max14866_write_chain(mux_seq_step(&mux_seq, index), mux_seq.chain);
+    mux_step = index;
+    mux_ready_us = time_us_64() + U4RK_MUX_SETTLE_US;
+}
+#endif
 
 static bool send_formatted(const char *prefix, const char *format, va_list args) {
     int used = snprintf(response_buffer, sizeof(response_buffer), "%s", prefix);
@@ -146,6 +169,52 @@ static bool parse_float(const char *text, float *value) {
     *value = parsed;
     return true;
 }
+
+#ifdef MUX
+/* One mux word: 1..4 hex digits, optional 0x prefix. */
+static bool parse_hex16(const char *text, uint16_t *value) {
+    if (text == NULL || *text == '\0' || *text == '-' || *text == '+') {
+        return false;
+    }
+    char *end;
+    unsigned long parsed = strtoul(text, &end, 16);
+    if (end == text || *end != '\0' || parsed > 0xFFFFul) {
+        return false;
+    }
+    *value = (uint16_t)parsed;
+    return true;
+}
+
+/* Parses the remaining whitespace-separated tokens as mux words, at most
+ * `capacity`. Returns the word count, or 0 on a bad word / too many words. */
+static uint32_t parse_mux_words(char **save, uint16_t *words,
+                                uint32_t capacity) {
+    uint32_t count = 0;
+    char *token;
+    while ((token = strtok_r(NULL, " \t", save)) != NULL) {
+        if (count >= capacity || !parse_hex16(token, &words[count])) {
+            return 0;
+        }
+        ++count;
+    }
+    return count;
+}
+
+/* "XXXX XXXX ..." for a reply line; out must hold 5 * MUX_SEQ_MAX_CHAIN. */
+static void format_mux_words(char *out, size_t size, const uint16_t *words,
+                             uint32_t count) {
+    size_t used = 0;
+    out[0] = '\0';
+    for (uint32_t i = 0; i < count && used < size; ++i) {
+        int n = snprintf(out + used, size - used, i == 0 ? "%04X" : " %04X",
+                         words[i]);
+        if (n < 0) {
+            break;
+        }
+        used += (size_t)n;
+    }
+}
+#endif
 
 static bool parse_payload_type(const char *text,
                                u4rk_payload_type_t *type) {
@@ -231,7 +300,18 @@ static void poll_capture(void) {
     u4rk_capture_state_t state = u4rk_capture_poll();
     if (state == U4RK_CAPTURE_DONE) {
         capture_inflight = false;
-        u4rk_pipeline_submit(&capture_job);
+        bool submitted = u4rk_pipeline_submit(&capture_job);
+#ifdef MUX
+        /* Switch the mux now, between shots: the pulse and the echo window
+         * are over, and the next capture is a stream period away. Advance
+         * only once the frame is in the pipeline, so a dropped capture is
+         * retried on the same step and the scan stays complete. */
+        if (submitted && stream.active && mux_seq_streaming) {
+            mux_latch_step(mux_seq_next(&mux_seq, mux_step));
+        }
+#else
+        (void)submitted;
+#endif
     } else if (state == U4RK_CAPTURE_DMA_FAULT) {
         capture_inflight = false;
         u4rk_pipeline_release_raw(capture_raw_index);
@@ -345,7 +425,17 @@ static void schedule_stream(void) {
     if (now < stream.next_capture_us) {
         return;
     }
-    if (!begin_capture(stream.type, 0)) {
+    uint16_t extra_flags = 0;
+#ifdef MUX
+    if (mux_seq_streaming) {
+        if (now < mux_ready_us) {
+            return;  /* the step latched last is still settling */
+        }
+        extra_flags = (uint16_t)(U4RK_FLAG_MUX_STEP |
+            (mux_step << U4RK_FLAG_MUX_STEP_SHIFT));
+    }
+#endif
+    if (!begin_capture(stream.type, extra_flags)) {
         u4rk_pipeline_note_processing_drop();
     }
     stream.next_capture_us += stream.interval_us;
@@ -413,16 +503,21 @@ static void send_version(void) {
         "changes: %s\r\n"
         "board:   %s (%s)\r\n"
 #ifdef MUX
-        "mux:     enabled (MAX14866)\r\n"
+        "mux:     enabled (MAX14866, seq chain<=%u steps<=%u)\r\n"
 #else
         "mux:     disabled\r\n"
 #endif
         "build:   %s\r\n"
         "release: %s\r\n",
-        FW_VERSION, board_uid, FW_CHANGES, FW_BOARD, FW_CHIP, FW_GIT_HASH,
-        FW_RELEASE_URL);
+        FW_VERSION, board_uid, FW_CHANGES, FW_BOARD, FW_CHIP,
+#ifdef MUX
+        (unsigned)MUX_SEQ_MAX_CHAIN, (unsigned)MUX_SEQ_MAX_STEPS,
+#endif
+        FW_GIT_HASH, FW_RELEASE_URL);
     if (n > 0) {
-        u4rk_usb_write_blocking(buf, (size_t)n, U4RK_CONTROL_TIMEOUT_MS);
+        /* snprintf returns the untruncated length: never send past buf. */
+        size_t length = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1u;
+        u4rk_usb_write_blocking(buf, length, U4RK_CONTROL_TIMEOUT_MS);
     }
 }
 
@@ -440,9 +535,12 @@ static void send_help(void) {
         "<neg-first|pos-first>|dac write <0..1023>|"
         "dsp scale <reference>|dsp selftest|"
         "acq <raw|envelope|alaw>|read_raw|read_fft|"
-        "stream start <raw|envelope|alaw> <rate_hz>|stream stop|"
 #ifdef MUX
-        "write mux <hex>|set mux|clear mux|"
+        "stream start <raw|envelope|alaw> <rate_hz> [mux]|stream stop|"
+        "write mux <hex>...|set mux|clear mux|mux chain <1..16>|"
+        "mux seq|mux seq clear|mux seq add <hex>...|mux seq get <step>|"
+#else
+        "stream start <raw|envelope|alaw> <rate_hz>|stream stop|"
 #endif
         "start acq|read");
 }
@@ -552,15 +650,88 @@ static void process_command(char *line) {
 #ifdef MUX
     if (strcmp(first, "write") == 0 && second != NULL &&
         strcmp(second, "mux") == 0) {
-        char *value_text = strtok_r(NULL, " \t", &save);
-        char *extra = strtok_r(NULL, " \t", &save);
+        /* One word per device, device 0 (nearest the Pico) first. A single
+         * word keeps the original max14866_write() path. */
+        uint16_t words[MAX14866_MAX_CHAIN];
+        uint32_t count =
+            parse_mux_words(&save, words, MAX14866_MAX_CHAIN);
         if (operation_busy()) {
             send_error("BUSY", "operation in progress");
-        } else if (value_text == NULL || extra != NULL) {
-            send_error("ARG", "usage: write mux <hex>");
+        } else if (count == 0u) {
+            send_error("ARG", "usage: write mux <hex> [<hex>...] (1..%u words)",
+                       (unsigned)MAX14866_MAX_CHAIN);
         } else {
-            max14866(value_text);  /* parses the value as hexadecimal */
-            send_ok("mux=%s", value_text);
+            if (count == 1u) {
+                max14866_write(words[0]);
+            } else {
+                max14866_write_chain(words, count);
+            }
+            char text[5u * MAX14866_MAX_CHAIN + 1u];
+            format_mux_words(text, sizeof(text), words, count);
+            send_ok("mux=%s", text);
+        }
+        return;
+    }
+    if (strcmp(first, "mux") == 0 && second != NULL &&
+        strcmp(second, "chain") == 0) {
+        char *value_text = strtok_r(NULL, " \t", &save);
+        char *extra = strtok_r(NULL, " \t", &save);
+        uint32_t chain;
+        if (!parse_u32(value_text, &chain) || extra != NULL ||
+            !mux_seq_set_chain(&mux_seq, chain)) {
+            send_error("RANGE", "mux chain must be 1..%u",
+                       (unsigned)MUX_SEQ_MAX_CHAIN);
+        } else {
+            send_ok("mux chain=%u steps=%u", (unsigned)mux_seq.chain,
+                    (unsigned)mux_seq.step_count);
+        }
+        return;
+    }
+    if (strcmp(first, "mux") == 0 && second != NULL &&
+        strcmp(second, "seq") == 0) {
+        char *action = strtok_r(NULL, " \t", &save);
+        if (action == NULL) {
+            send_ok("mux chain=%u steps=%u max_chain=%u max_steps=%u",
+                    (unsigned)mux_seq.chain, (unsigned)mux_seq.step_count,
+                    (unsigned)MUX_SEQ_MAX_CHAIN, (unsigned)MUX_SEQ_MAX_STEPS);
+        } else if (strcmp(action, "clear") == 0) {
+            if (strtok_r(NULL, " \t", &save) != NULL) {
+                send_error("ARG", "usage: mux seq clear");
+            } else {
+                mux_seq_clear(&mux_seq);
+                send_ok("mux seq steps=0");
+            }
+        } else if (strcmp(action, "add") == 0) {
+            uint16_t words[MUX_SEQ_MAX_CHAIN];
+            uint32_t count =
+                parse_mux_words(&save, words, MUX_SEQ_MAX_CHAIN);
+            if (count != mux_seq.chain) {
+                send_error("ARG", "mux seq add needs %u hex words (mux chain)",
+                           (unsigned)mux_seq.chain);
+            } else if (!mux_seq_add(&mux_seq, words, count)) {
+                send_error("RANGE", "mux sequence full (%u steps)",
+                           (unsigned)MUX_SEQ_MAX_STEPS);
+            } else {
+                send_ok("mux seq step=%u steps=%u",
+                        (unsigned)(mux_seq.step_count - 1u),
+                        (unsigned)mux_seq.step_count);
+            }
+        } else if (strcmp(action, "get") == 0) {
+            char *index_text = strtok_r(NULL, " \t", &save);
+            char *extra = strtok_r(NULL, " \t", &save);
+            uint32_t index;
+            const uint16_t *words;
+            if (!parse_u32(index_text, &index) || extra != NULL ||
+                (words = mux_seq_step(&mux_seq, index)) == NULL) {
+                send_error("RANGE", "step must be 0..steps-1 (steps=%u)",
+                           (unsigned)mux_seq.step_count);
+            } else {
+                char text[5u * MUX_SEQ_MAX_CHAIN + 1u];
+                format_mux_words(text, sizeof(text), words, mux_seq.chain);
+                send_ok("mux step=%u words=%s", (unsigned)index, text);
+            }
+        } else {
+            send_error("ARG", "expected mux seq [clear|add <hex>...|get <step>]");
         }
         return;
     }
@@ -736,19 +907,48 @@ static void process_command(char *line) {
         strcmp(second, "start") == 0) {
         char *type_text = strtok_r(NULL, " \t", &save);
         char *rate_text = strtok_r(NULL, " \t", &save);
+        char *mode_text = strtok_r(NULL, " \t", &save);
         char *extra = strtok_r(NULL, " \t", &save);
         u4rk_payload_type_t type;
         uint32_t rate;
+        bool use_mux = false;
+#ifdef MUX
+        if (mode_text != NULL && strcmp(mode_text, "mux") == 0) {
+            use_mux = true;
+            mode_text = NULL;
+        }
+#endif
         if (operation_busy()) {
             send_error("BUSY", "operation in progress");
         } else if (!parse_payload_type(type_text, &type) ||
-                   !parse_u32(rate_text, &rate) || extra != NULL) {
+                   !parse_u32(rate_text, &rate) || mode_text != NULL ||
+                   extra != NULL) {
             send_error("ARG", "expected type and integer rate");
         } else if (rate < 1u || rate > maximum_rate(type)) {
             send_error("RATE", "allowed rate is 1..%u Hz",
                        maximum_rate(type));
+#ifdef MUX
+        } else if (use_mux && mux_seq.step_count == 0u) {
+            send_error("MUX", "no mux sequence loaded (mux seq add)");
+#endif
         } else {
+#ifdef MUX
+            mux_seq_streaming = use_mux;
+            if (use_mux) {
+                /* Step 0 goes in before the first capture; schedule_stream
+                 * holds that capture until U4RK_MUX_SETTLE_US has passed. */
+                mux_latch_step(0u);
+                send_ok("stream started type=%s rate=%u mux_chain=%u "
+                        "mux_steps=%u", type_text, rate,
+                        (unsigned)mux_seq.chain,
+                        (unsigned)mux_seq.step_count);
+            } else {
+                send_ok("stream started type=%s rate=%u", type_text, rate);
+            }
+#else
+            (void)use_mux;
             send_ok("stream started type=%s rate=%u", type_text, rate);
+#endif
             stream.active = true;
             stream.type = type;
             stream.rate_hz = rate;
@@ -912,6 +1112,7 @@ int main(void) {
     u4rk_dac_init();
 #ifdef MUX
     max14866_init();
+    mux_seq_init(&mux_seq);
 #endif
     pico_get_unique_board_id_string(board_uid, sizeof(board_uid));
     if (!u4rk_pipeline_init()) {

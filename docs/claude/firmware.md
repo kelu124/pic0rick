@@ -132,6 +132,26 @@ cd firmware && ./build.sh          # builds SIX variants into firmware/dist/:
   `docs/dsp_output_formats.md`. Host side: `pic0rick.dsp` (see
   `python-host-tools.md`).
 
+## Mux-sequence streaming (DSP + MUX, fw 0.1.13)
+
+- `max/mux_seq.c/.h` — pure-logic scan table (`mux_seq_t`: chain 1..16 devices,
+  up to 256 steps, one u16 word per device; device 0 = wired to the Pico).
+  Only linked in DSP+MUX builds. `MUX_SEQ_MAX_STEPS` is tied to the 8 flag
+  bits that carry the step — raising it needs a header/protocol change.
+- `max/max14866.c` `max14866_write_chain(words, n)` — shifts the last device's
+  word first, then one 10 µs LE pulse. Blocking, ~16 µs/device at the PIO's
+  1 Mbit/s. `max14866_write()` (single word, original path) is unchanged.
+- `main_dsp.c`: `mux chain` / `mux seq [clear|add|get]`; `stream start <type>
+  <rate> mux` sets `mux_seq_streaming`, latches step 0 (`mux_latch_step`);
+  `poll_capture` latches the next step right after a capture's DMA is done
+  **and** the job was queued (else the same step is retried);
+  `schedule_stream` waits `U4RK_MUX_SETTLE_US` (1 ms, conservative guess, not
+  datasheet) after a latch and ORs `U4RK_FLAG_MUX_STEP | step << 8` into the
+  frame flags. Commands are ignored while streaming, so the table is frozen
+  for the stream. Format details: `docs/dsp_output_formats.md` §6.
+- The stdio build (`main.c`) is unchanged: `write mux` there still takes one word.
+- **Not hardware-verified yet** (see TODO).
+
 ## Work log
 
 - 2026-09-12: First-glance survey and this note created. Removed the untracked
@@ -190,3 +210,9 @@ cd firmware && ./build.sh          # builds SIX variants into firmware/dist/:
   mux`. Non-DSP `main.c` unchanged. **Tested on RP2350A hardware**:
   version/help/status + `acq raw` (8256-byte frame) all good. See
   `hardware-testing.md` (DSP CDC = raw TinyUSB, OK/ERR text + binary frames).
+- 2026-12-11: v0.1.13 — mux-sequence streaming in the DSP build (see the
+  section above): `mux chain`/`mux seq`, `stream start … mux`, step in frame
+  flags (bit 5 + bits 8–15), multi-word `write mux` via
+  `max14866_write_chain`. Also clamped `send_version` to its buffer. Compiled
+  all six variants in a Docker image mirroring CI (Ubuntu arm-none-eabi-gcc,
+  pico-sdk 2.3.0); not tested on hardware.
