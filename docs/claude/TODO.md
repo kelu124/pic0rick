@@ -15,6 +15,9 @@ discoveries logged since.
 
 ## Firmware
 
+- [ ] **[maintainer]** Verify fw 0.1.13 sync start on **RP2040** hardware
+  (PR #6): 15-shot jitter series incl. shots after 20 s idle; expect a constant
+  pulse→capture offset. Only RP2350 nomux has been measured.
 - [ ] **[maintainer]** Confirm the DMA-timeout race fix is wanted: insert
   `sleep_us(1)` after `pio_sm_put_blocking(pio_adc, sm, SAMPLE_COUNT)` in
   `pulse_adc_trigger` (`firmware/adc/adc.c:131`) so the ADC SM reaches its

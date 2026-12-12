@@ -186,8 +186,12 @@ static void queue_pulse(void) {
  * PIO, so one CTRL write enables (and restarts the clock dividers of) all three
  * state machines on the same system clock edge.
  * RP2040: no cross-PIO enable; run from RAM with interrupts off so the gap is a
- * constant few cycles. */
-static void __not_in_flash_func(start_adc_and_pulser_in_sync)(void) {
+ * constant few cycles.
+ *
+ * Must be __no_inline_: with plain __not_in_flash_func GCC (-O3) inlines this
+ * into u4rk_capture_start, which lives in flash, and the RAM placement is lost
+ * (on RP2040 the two enables were then split by a branch back into XIP flash). */
+static void __no_inline_not_in_flash_func(start_adc_and_pulser_in_sync)(void) {
     uint32_t pulser_mask = pulser_armed
         ? (1u << pulser_drive_sm) | (1u << pulser_gate_sm) : 0u;
     uint32_t irq = save_and_disable_interrupts();
