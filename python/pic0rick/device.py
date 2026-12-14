@@ -209,9 +209,9 @@ class Pic0rick:
         """Trigger a one-shot DSP capture and return the parsed `dsp.Frame`.
 
         Args:
-            payload: 'raw' (read_raw, 8000 samples unless changed with
-                     `set_samples`), 'envelope' (read_fft, 4096) or 'alaw'
-                     (4096). DSP firmware only.
+            payload: 'raw' (read_raw, 8000 samples), 'envelope' (read_fft, 4096)
+                     or 'alaw' (4096), unless changed with `set_samples`. DSP
+                     firmware only.
         """
         from pic0rick import dsp
         command = {"raw": "read_raw", "envelope": "read_fft",
@@ -226,7 +226,10 @@ class Pic0rick:
         return dsp.FrameReader(self.ser).read_frame()
 
     def read_fft(self):
-        """One-shot 4096-sample Hilbert-envelope capture (DSP firmware)."""
+        """One-shot Hilbert-envelope capture (DSP firmware).
+
+        4096 samples by default; a shorter `set_samples` window applies here too.
+        """
         return self.capture("envelope")
 
     def read_raw(self):
@@ -252,14 +255,14 @@ class Pic0rick:
         return int(m.group(1))
 
     def get_samples(self):
-        """Return the raw acquisition window, in samples (firmware >= 0.1.14)."""
+        """Return the acquisition window, in samples (firmware >= 0.1.14)."""
         return self._samples_command("samples")
 
     def set_samples(self, n):
-        """Set the raw acquisition window, in samples (firmware >= 0.1.14).
+        """Set the acquisition window, in samples (firmware >= 0.1.14).
 
-        Applies to raw captures on both builds until the board reboots; the
-        DSP envelope / A-law captures always use 4096 samples. A shorter window
+        Applies to every capture on both builds until the board reboots; DSP
+        envelope / A-law captures use at most 4096 samples. A shorter window
         means less data per shot, so shots can be repeated faster; a longer one
         reaches deeper echoes but repeats slower.
 
@@ -276,7 +279,7 @@ class Pic0rick:
         return self._samples_command(f"set samples {n}")
 
     def set_window_us(self, window_us):
-        """Set the raw acquisition window as a duration in microseconds.
+        """Set the acquisition window as a duration in microseconds.
 
         Rounded to the nearest sample; the maximum is 24000 samples (400 us).
         Returns the sample count confirmed by the board.

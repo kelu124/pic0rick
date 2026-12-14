@@ -34,7 +34,7 @@ macOS) and wraps the firmware's three text commands:
 | `dac(N)` | `write dac N` | Set the DAC (drives the analog gain / VGA). |
 | `pulse_adc_trigger(pon, poff, damp)` | `start acq …` | Fire the pulser and capture a trace. |
 | `read()` | `read` | Return the captured samples (comma-separated hex text). |
-| `set_samples(n)` / `set_window_us(us)` | `set samples n` | Set the raw capture window, 1–24000 samples (both builds, firmware ≥ 0.1.14). |
+| `set_samples(n)` / `set_window_us(us)` | `set samples n` | Set the capture window, 1–24000 samples; envelope / A-law use at most 4096 (both builds, firmware ≥ 0.1.14). |
 | `get_samples()` | `samples` | Return the current window in samples. |
 
 `Fech = 60e6` (60 MS/s) is stored on the instance. `verbose`/`logging` options

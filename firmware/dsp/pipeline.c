@@ -203,16 +203,15 @@ static void process_job(const u4rk_capture_job_t *job) {
         }
         copy_latest(raw_work, job->sample_count, &metrics);
     } else {
-        /* Envelope / A-law are always the fixed FFT length. */
         u4rk_dsp_envelope(
-            raw_buffers[job->raw_index], raw_work, job->alaw_reference,
-            job->payload_type == U4RK_PAYLOAD_ALAW,
+            raw_buffers[job->raw_index], raw_work, job->sample_count,
+            job->alaw_reference, job->payload_type == U4RK_PAYLOAD_ALAW,
             &envelope, &alaw, &saturated, &metrics);
-        copy_latest(raw_work, U4RK_SAMPLE_COUNT, &metrics);
+        copy_latest(raw_work, job->sample_count, &metrics);
         if (job->payload_type == U4RK_PAYLOAD_ENVELOPE) {
-            memcpy(payload, envelope, U4RK_SAMPLE_COUNT * sizeof(float));
+            memcpy(payload, envelope, job->sample_count * sizeof(float));
         } else {
-            memcpy(payload, alaw, U4RK_SAMPLE_COUNT);
+            memcpy(payload, alaw, job->sample_count);
         }
     }
 

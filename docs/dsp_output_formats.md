@@ -51,7 +51,7 @@ It is a space-separated list of `key=value` tokens. Field by field:
 | `package` | `RP2350A` | MCU package this build targets (Pico 2 / RP2350A). Fixed literal. |
 | `firmware` | `1.6` | Firmware version (`pico_set_program_version` in `CMakeLists.txt`). The capture tool refuses any other value. |
 | `dsp_backend` | `f32-rfft-hilbert` | Envelope algorithm: float32 real-FFT Hilbert transform on the Cortex-M33 FPU. Fixed literal. |
-| `samples` | `4096` | Samples per acquisition (`U4RK_SAMPLE_COUNT`). |
+| `samples` | `4096` | Samples per envelope / A-law acquisition: the `set samples` window, at most 4096. |
 | `sample_rate` | `60000000` | ADC sample rate in **Hz** (60 MS/s, `U4RK_SAMPLE_RATE_HZ`). |
 | `pulser` | `disarmed` | `armed` or `disarmed`. A capture only fires the pulser when armed. |
 | `pulse` | `96/6000/96/pos-first` | Pulser timing: `negative_ns / damp_ns / positive_ns / order`. `order` is `neg-first` or `pos-first`. Durations are the *actual* values after rounding to the 8 ns PIO tick. |
@@ -63,14 +63,16 @@ It is a space-separated list of `key=value` tokens. Field by field:
 | `dsp_us` | `11579` | Total time of the last DSP frame, in µs. |
 | `worst_us` | `12069` | Worst-case total DSP time observed, in µs (running maximum in `dsp.c`). |
 | `performance` | `over-budget` | `ok` if `worst_us <= 4500`, else `over-budget` (`U4RK_DSP_TARGET_US = 4500`). |
-| `envelope_max_rate` | `50` | Max accepted `stream` rate for `envelope`, in Hz. |
-| `alaw_max_rate` | `70` | Max accepted `stream` rate for `alaw`, in Hz. |
+| `envelope_max_rate` | `50` | Max accepted `stream` rate for `envelope` at the current window, in Hz. |
+| `alaw_max_rate` | `70` | Max accepted `stream` rate for `alaw` at the current window, in Hz. |
 | `cmsis` | `1.17.0` | CMSIS-DSP library version compiled in. |
-| `raw_samples` | `8000` | Raw capture window in samples (`set samples`, fw ≥ 0.1.14). |
+| `raw_samples` | `8000` | Configured window, used in full by raw captures (`set samples`, fw ≥ 0.1.14). |
 | `raw_max_rate` | `100` | Max accepted `stream` rate for `raw` at the current window, in Hz (fw ≥ 0.1.14). |
 
-> Raw's max stream rate is `825600 / (64 + 2 × samples)` Hz, capped at 1000 Hz.
-> Windows up to 8000 samples always accept at least 100 Hz.
+> Each max stream rate is the lowest of 1000 Hz, the USB limit
+> `825600 / (64 + payload bytes)`, and for envelope / A-law the DSP limit
+> `50` / `70` × `4096 / FFT length`. Raw windows up to 8000 samples always accept
+> at least 100 Hz.
 
 ### 2.1 The six DSP stages (`stages_us`)
 
@@ -80,7 +82,7 @@ They correspond one-to-one to the blocks in `u4rk_dsp_envelope()`:
 | # | Stage | What happens |
 |---|---|---|
 | 1 | `preprocess` | Unpack the 10-bit ADC samples (`(dma >> 1) & 0x3FF`), compute the DC mean, subtract it. |
-| 2 | `forward_fft` | 4096-point float32 real FFT (`arm_rfft_fast_f32`, forward). |
+| 2 | `forward_fft` | Float32 real FFT (`arm_rfft_fast_f32`, forward): 4096 points, or the next power of two (from 32) for a shorter window, zero-padded. |
 | 3 | `mask` | Build the analytic-signal spectrum: multiply the packed half-spectrum by `-j`. |
 | 4 | `inverse_fft` | Inverse real FFT to recover the Hilbert (quadrature) component. |
 | 5 | `magnitude` | `sqrt(real² + quadrature²)` per sample → the envelope; also tracks the peak. |
@@ -125,7 +127,7 @@ OK commands=status|help|pulser arm|pulser disarm|pulse config <negative_ns> <dam
 | `pulser arm` / `pulser disarm` | `OK pulser armed` / `OK pulser disarmed` |
 | `pulse config N D P order` | `OK pulse=N/D/P/order` (actual, tick-rounded values) |
 | `dac write V` | `OK dac=V` |
-| `samples` / `set samples N` | `OK samples=N window_ns=W raw_max_rate=R` |
+| `samples` / `set samples N` | `OK samples=N window_ns=W envelope_samples=E raw_max_rate=R envelope_max_rate=R alaw_max_rate=R` |
 | `dsp scale R` | `OK scale=R` |
 | `dsp selftest` | `OK selftest frames=21 cases=7` (then 21 binary frames) |
 | `acq <type>` | `OK capture started type=<type>` (then 1 binary frame) |
@@ -163,9 +165,9 @@ followed by its payload. Layout (from `u4rk_serialize_header`):
 | 5 | 1 | payload type | `1`=raw, `2`=envelope, `3`=A-law |
 | 6 | 2 | flags | bitfield, see below |
 | 8 | 4 | sequence | monotonic frame counter |
-| 12 | 4 | sample count | `4096` |
+| 12 | 4 | sample count | `8000` raw / `4096` envelope and A-law by default |
 | 16 | 4 | sample rate | `60000000` Hz |
-| 20 | 4 | payload bytes | `8192` raw / `16384` envelope / `4096` A-law |
+| 20 | 4 | payload bytes | 2 / 4 / 1 bytes per sample for raw / envelope / A-law |
 | 24 | 8 | capture timestamp | µs since boot (self-test: the case index) |
 | 32 | 4 | ADC DC mean | float32, mean of the raw samples |
 | 36 | 4 | envelope peak | float32, max envelope amplitude (0 for raw) |
@@ -180,9 +182,9 @@ followed by its payload. Layout (from `u4rk_serialize_header`):
 
 | Type | dtype | Bytes | Content |
 |---|---|---|---|
-| `1` raw | `uint16` LE | 8192 | 10-bit ADC codes (0–1023). |
-| `2` envelope | `float32` LE | 16384 | Hilbert envelope amplitude in ADC counts. |
-| `3` A-law | `uint8` | 4096 | A-law-compressed positive envelope (A = 87.6). |
+| `1` raw | `uint16` LE | 2 × samples | 10-bit ADC codes (0–1023). |
+| `2` envelope | `float32` LE | 4 × samples | Hilbert envelope amplitude in ADC counts. |
+| `3` A-law | `uint8` | 1 × samples | A-law-compressed positive envelope (A = 87.6). |
 
 ### Flags (offset 6)
 

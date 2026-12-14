@@ -1,11 +1,14 @@
-# 2026-12-14 — Configurable raw acquisition window (fw 0.1.14, py 0.1.11)
+# 2026-12-14 — Configurable acquisition window (fw 0.1.14, py 0.1.11)
 
 ## What
 - firmware 0.1.14: `set samples <1..24000>` / `samples` on both builds; default
-  unchanged (8000). Envelope / A-law stay at the fixed 4096 FFT length.
-- DSP build: the raw stream limit scales with the frame size, capped at 1 kHz
-  (was a fixed 100 Hz). Never lower than before up to 8000 samples; 17 Hz at
-  24000. `status` gains `raw_samples` and
+  unchanged (8000). One setting for every mode; envelope / A-law use at most 4096
+  samples, so their default is unchanged too.
+- DSP build: envelope / A-law windows below 4096 use the next power-of-two FFT
+  (32..4096), zero-padded. Checked against a NumPy reference on the host.
+- DSP build: stream limits scale with the frame size and FFT length, capped at
+  1 kHz (were fixed at raw 100 / envelope 50 / A-law 70 Hz). Never lower than
+  before up to 8000 samples; raw 17 Hz at 24000. `status` gains `raw_samples` and
   `raw_max_rate`; the response buffer grew to 768 B to fit the longer lines.
 - `hw/acquisition.c`: a capture only reports DONE once the pulse + damp sequence
   is over. Otherwise a window shorter than the pulse would let the caller disarm

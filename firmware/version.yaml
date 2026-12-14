@@ -9,4 +9,4 @@
 # the previous version. It is embedded in the binary (the `version` CLI command)
 # and used as the GitHub release body by .github/workflows/firmware.yml.
 version: "0.1.14"
-changes: "Configurable raw acquisition window on both builds: `set samples <1..24000>` / `samples` (default 8000). DSP build: the raw stream limit follows the window (up to 1 kHz for short ones, 17 Hz at 24000)."
+changes: "Configurable acquisition window on both builds: `set samples <1..24000>` / `samples` (default 8000). DSP build: envelope and A-law follow it up to 4096 samples, and stream rate limits follow the window (up to 1 kHz for short ones)."

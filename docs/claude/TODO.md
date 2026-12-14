@@ -29,7 +29,8 @@ discoveries logged since.
   (inductor saturation, HV cap discharge). (was Q3)
 - [ ] **[mixed]** Test `set samples` (fw 0.1.14) on hardware, both builds: echo
   with a short and a 24000-sample window, a window shorter than the pulse + damp time, and the
-  sustained `stream start raw` rate without drops for a few window lengths.
+  sustained `stream start raw|envelope|alaw` rate without drops for a few window
+  lengths (the limits are calculated from the old 4096-sample ones).
 
 ## Hardware
 

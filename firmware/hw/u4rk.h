@@ -6,13 +6,13 @@
 #include <stdint.h>
 
 /* Sample counts are mode-dependent, not build-dependent:
- *   - FFT/envelope path (read_fft) is fixed at 4096, the max power-of-two the
- *     CMSIS arm_rfft_fast_f32 supports.
  *   - Raw path (read_raw) captures 8000 by default (the historical mainline
  *     depth); `set samples <n>` changes it at runtime, 1..24000. The upper bound
  *     is set by RAM in the DSP build (about 14 bytes per sample over all buffers).
+ *   - FFT/envelope path (read_fft) uses the same setting but at most 4096, the
+ *     max power-of-two the CMSIS arm_rfft_fast_f32 supports.
  * Buffers are sized to U4RK_MAX_SAMPLE_COUNT. */
-#define U4RK_SAMPLE_COUNT             4096u   /* FFT/envelope length */
+#define U4RK_SAMPLE_COUNT             4096u   /* FFT/envelope length: default + max */
 #define U4RK_RAW_SAMPLE_COUNT         8000u   /* raw-only length: default */
 #define U4RK_MAX_SAMPLE_COUNT         24000u  /* raw-only length: maximum */
 #define U4RK_SAMPLE_RATE_HZ           60000000u
@@ -26,12 +26,14 @@
 #define U4RK_RAW_BUFFER_COUNT         2u
 #define U4RK_OUTPUT_SLOT_COUNT        2u
 #define U4RK_ALAW_DEFAULT_REFERENCE   512.0f
-/* Raw stream limit: the USB byte rate of 4096-sample frames at 100 Hz, capped at
- * 1 kHz. Windows up to the default 8000 samples always accept 100 Hz. */
+/* Stream limits. All types share a USB byte rate (that of 4096-sample raw frames
+ * at 100 Hz) and a 1 kHz cap. Raw windows up to the default 8000 samples always
+ * accept 100 Hz. The envelope / A-law rates below are for a 4096-point FFT and
+ * scale up as the FFT gets shorter. */
 #define U4RK_RAW_MAX_RATE_HZ          100u
-#define U4RK_RAW_STREAM_BYTES_PER_S   \
+#define U4RK_STREAM_BYTES_PER_S       \
     (U4RK_RAW_MAX_RATE_HZ * (U4RK_HEADER_SIZE + 4096u * 2u))
-#define U4RK_RAW_SHORT_MAX_RATE_HZ    1000u
+#define U4RK_STREAM_MAX_RATE_HZ       1000u
 #define U4RK_ENVELOPE_MAX_RATE_HZ     50u
 #define U4RK_ALAW_MAX_RATE_HZ         70u
 #define U4RK_DSP_TARGET_US            4500u
@@ -84,7 +86,7 @@ typedef struct {
     uint32_t sequence;
     /* Internal USB-session tag; it is not serialized in the wire header. */
     uint32_t session_id;
-    uint32_t sample_count;   /* captured length: 1..24000 raw, 4096 fft/envelope */
+    uint32_t sample_count;   /* captured length: 1..24000 raw, 1..4096 envelope */
     uint32_t sample_rate_hz;
     uint64_t capture_timestamp_us;
     float alaw_reference;
