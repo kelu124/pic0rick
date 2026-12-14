@@ -8,14 +8,16 @@ This file and `version.yaml` are the version record — editing them does not
 itself trigger a version bump. Every firmware version bump must add an entry
 here (see `docs/claude/README.md`).
 
-## 0.1.13 — 2026-12-14
-- **Configurable raw acquisition window (both builds):** `set samples <1..8000>`
+## 0.1.14 — 2026-12-14
+- **Configurable raw acquisition window (both builds):** `set samples <1..24000>`
   sets how many samples a raw capture records and `samples` reports it. The
   default stays 8000. On the DSP build it applies to `read_raw`, `acq raw`,
   `stream start raw` and the legacy `start acq`; envelope / A-law stay at 4096.
-- DSP build: the raw stream rate limit now rises as the window shrinks (100 Hz
-  at 4096 samples and above, 335 Hz at 1200, at most 1 kHz). `status` gains
-  `raw_samples` and `raw_max_rate`.
+- DSP build: the raw stream rate limit now follows the window: at most 1 kHz for
+  short ones, 335 Hz at 1200 samples, 100 Hz from 4096 to 8000 (as before), 17 Hz
+  at 24000. `status` gains `raw_samples` and `raw_max_rate`.
+- Raw buffers grew from 8000 to 24000 samples. DSP frames can now be up to
+  48064 bytes; hosts older than Python 0.1.11 reject frames above 8000 samples.
 - A capture no longer completes before its pulse + damp sequence has finished,
   so a window shorter than the pulse cannot cut the pulse or the damping.
 

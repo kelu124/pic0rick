@@ -7,5 +7,5 @@
 #
 # `changes` is a short, single-line, double-quoted summary of what changed vs
 # the previous version. Exposed as pic0rick.__changes__.
-version: "0.1.10"
-changes: "Configurable raw acquisition window (fw >= 0.1.13): Pic0rick.set_samples/get_samples/set_window_us and from_probe(samples=...); read_raw on the stdio build no longer waits for a serial timeout on every shot."
+version: "0.1.11"
+changes: "Configurable raw acquisition window, 1..24000 samples (fw >= 0.1.14): Pic0rick.set_samples/get_samples/set_window_us and from_probe(samples=...); read_raw on the stdio build no longer waits for a serial timeout on every shot."

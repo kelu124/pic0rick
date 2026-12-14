@@ -165,12 +165,13 @@ static bool parse_payload_type(const char *text,
     return true;
 }
 
-/* Shorter raw windows make smaller USB frames, so they may stream faster. */
+/* Scales with the USB frame size: short raw windows may stream faster, windows
+ * above the default length must stream slower. */
 static uint32_t raw_maximum_rate(void) {
     uint32_t frame_bytes =
         U4RK_HEADER_SIZE + raw_window * (uint32_t)sizeof(uint16_t);
     uint32_t rate = U4RK_RAW_STREAM_BYTES_PER_S / frame_bytes;
-    if (rate < U4RK_RAW_MAX_RATE_HZ) {
+    if (raw_window <= U4RK_RAW_SAMPLE_COUNT && rate < U4RK_RAW_MAX_RATE_HZ) {
         return U4RK_RAW_MAX_RATE_HZ;
     }
     return rate > U4RK_RAW_SHORT_MAX_RATE_HZ ? U4RK_RAW_SHORT_MAX_RATE_HZ
@@ -452,7 +453,7 @@ static void send_help(void) {
         "pulse config <negative_ns> <damp_ns> <positive_ns> "
         "<neg-first|pos-first>|dac write <0..1023>|"
         "dsp scale <reference>|dsp selftest|"
-        "samples|set samples <1..8000>|"
+        "samples|set samples <1..24000>|"
         "acq <raw|envelope|alaw>|read_raw|read_fft|"
         "stream start <raw|envelope|alaw> <rate_hz>|stream stop|"
 #ifdef MUX
@@ -695,9 +696,9 @@ static void process_command(char *line) {
         if (operation_busy()) {
             send_error("BUSY", "operation in progress");
         } else if (!parse_u32(value_text, &value) || value < 1u ||
-                   value > U4RK_RAW_SAMPLE_COUNT || extra != NULL) {
+                   value > U4RK_MAX_SAMPLE_COUNT || extra != NULL) {
             send_error("RANGE", "sample count must be 1..%u",
-                       (unsigned)U4RK_RAW_SAMPLE_COUNT);
+                       (unsigned)U4RK_MAX_SAMPLE_COUNT);
         } else {
             raw_window = value;
             send_samples();

@@ -173,12 +173,12 @@ static void queue_pulse(void) {
     queue_state(pulser_gate_sm, 3u, damp_ticks);  /* OE + PDAMP damping */
 }
 
-/* Time the pulse + damp sequence needs, rounded up. Bounded by the full-length
+/* Time the pulse + damp sequence needs, rounded up. Bounded by the default
  * window, which is when a long damp phase has always been cut off. */
 static uint32_t pulse_sequence_us(void) {
     uint64_t total_ns = (uint64_t)pulse_config.negative_ns +
                         pulse_config.positive_ns + pulse_config.damp_ns;
-    uint32_t limit_ns = U4RK_WINDOW_NS(U4RK_MAX_SAMPLE_COUNT);
+    uint32_t limit_ns = U4RK_WINDOW_NS(U4RK_RAW_SAMPLE_COUNT);
     if (total_ns > limit_ns) {
         total_ns = limit_ns;
     }

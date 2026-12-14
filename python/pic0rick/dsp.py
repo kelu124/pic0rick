@@ -6,7 +6,7 @@ Parses the binary framed protocol emitted by the RP2350 DSP firmware
 
 Ported from the former onboard_dsp capture tool and made
 **length-agnostic**: the unified firmware uses per-mode sample counts
-(``read_raw`` = 1..8000, ``read_fft`` = 4096), so payload sizes are derived from the
+(``read_raw`` = 1..24000, ``read_fft`` = 4096), so payload sizes are derived from the
 header's ``sample_count`` rather than a fixed constant.
 """
 
@@ -34,7 +34,7 @@ SELFTEST_NAMES = (
     "zero", "dc", "sinusoid", "am", "two-bursts", "impulse", "clipping",
 )
 
-MAX_SAMPLE_COUNT = 8000  # raw default and maximum; envelope/alaw use 4096
+MAX_SAMPLE_COUNT = 24000  # raw maximum (default 8000); envelope/alaw use 4096
 
 STATUS_STAGE_NAMES = (
     "preprocess", "forward_fft", "mask", "inverse_fft", "magnitude", "alaw",
@@ -247,7 +247,7 @@ def describe_status(status) -> str:
     add("cmsis-dsp", s.get("cmsis", "?"))
     add("acquisition",
         f"{s.get('samples', '?')} samples @ {s.get('sample_rate', 0) / 1e6:g} MS/s")
-    if "raw_samples" in s:  # fw >= 0.1.13
+    if "raw_samples" in s:  # fw >= 0.1.14
         add("raw window", f"{s['raw_samples']} samples "
                           f"(max stream {s.get('raw_max_rate', '?')} Hz)")
     add("pulser", s.get("pulser", "?"))

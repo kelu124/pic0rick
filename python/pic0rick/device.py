@@ -248,22 +248,23 @@ class Pic0rick:
         if m is None:
             raise RuntimeError(
                 "could not read or set the sample window (needs firmware >= "
-                "0.1.13): " + text.strip())
+                "0.1.14): " + text.strip())
         return int(m.group(1))
 
     def get_samples(self):
-        """Return the raw acquisition window, in samples (firmware >= 0.1.13)."""
+        """Return the raw acquisition window, in samples (firmware >= 0.1.14)."""
         return self._samples_command("samples")
 
     def set_samples(self, n):
-        """Set the raw acquisition window, in samples (firmware >= 0.1.13).
+        """Set the raw acquisition window, in samples (firmware >= 0.1.14).
 
         Applies to raw captures on both builds until the board reboots; the
         DSP envelope / A-law captures always use 4096 samples. A shorter window
-        means less data per shot, so shots can be repeated faster.
+        means less data per shot, so shots can be repeated faster; a longer one
+        reaches deeper echoes but repeats slower.
 
         Args:
-            n: number of samples, 1..8000 (60 samples per microsecond).
+            n: number of samples, 1..24000 (60 samples per microsecond).
 
         Returns the sample count confirmed by the board.
         """
@@ -277,7 +278,7 @@ class Pic0rick:
     def set_window_us(self, window_us):
         """Set the raw acquisition window as a duration in microseconds.
 
-        Rounded to the nearest sample; the maximum is 8000 samples (133.3 us).
+        Rounded to the nearest sample; the maximum is 24000 samples (400 us).
         Returns the sample count confirmed by the board.
         """
         return self.set_samples(round(window_us * 1e-6 * self.Fech))

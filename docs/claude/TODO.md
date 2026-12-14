@@ -27,8 +27,8 @@ discoveries logged since.
 - [ ] **[maintainer]** Document hardware-safe upper limits for `pon` / `poff` /
   `damp` (ns). Firmware accepts any `int`; the pulser board has real limits
   (inductor saturation, HV cap discharge). (was Q3)
-- [ ] **[mixed]** Test `set samples` (fw 0.1.13) on hardware, both builds: echo
-  with a short window, a window shorter than the pulse + damp time, and the
+- [ ] **[mixed]** Test `set samples` (fw 0.1.14) on hardware, both builds: echo
+  with a short and a 24000-sample window, a window shorter than the pulse + damp time, and the
   sustained `stream start raw` rate without drops for a few window lengths.
 
 ## Hardware

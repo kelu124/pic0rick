@@ -40,7 +40,7 @@ then loops printing a `run> ` prompt and reading a line. `main.c`'s
 |---|---|---|
 | `start acq [pon] [poff] [damp]` | `start_acq_cmd` | Configure+arm shared pulser, capture the raw window (default 8000) |
 | `read` | `read_cmd` | Dump the last capture (hex) |
-| `set samples <n>` / `samples` | `set_samples_cmd` / `samples_cmd` | Set / print the raw window, 1..8000 (DSP build has the same commands) |
+| `set samples <n>` / `samples` | `set_samples_cmd` / `samples_cmd` | Set / print the raw window, 1..24000 (DSP build has the same commands) |
 | `write dac <v>` | `write_dac_cmd` | Write the gain DAC (MCP4812, spi1) |
 | `version` | `version_cmd` | Print version, changes, board/chip, mux, git hash, release URL |
 | `reboot-dfu` | `reboot_dfu_cmd` | Reboot into the USB bootloader (BOOTSEL) via `reset_usb_boot` |
@@ -135,8 +135,9 @@ cd firmware && ./build.sh          # builds SIX variants into firmware/dist/:
 
 ## Work log
 
-- 2026-12-14: v0.1.13 — **configurable raw window** (`set samples` / `samples`,
-  both builds). Buffers stay statically sized at 8000; only the DMA/PIO count
+- 2026-12-14: v0.1.14 — **configurable raw window** (`set samples` / `samples`,
+  both builds). Default 8000, max 24000 (static
+  buffers; the DSP build needs ~14 B of RAM per sample). Only the DMA/PIO count
   changes. `u4rk_capture_poll` holds DONE until the pulse + damp sequence is over,
   because callers disarm on DONE and a short window would cut the pulse. The raw
   stream limit scales with frame size (`raw_maximum_rate`). Compiled, **not yet

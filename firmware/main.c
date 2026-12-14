@@ -30,8 +30,8 @@ typedef struct
     command_func_t func;
 } command_t;
 
-// Single-threaded stdio build: one raw capture buffer (up to 8000 samples).
-static uint16_t capture_buf[U4RK_RAW_SAMPLE_COUNT];
+// Single-threaded stdio build: one raw capture buffer (up to 24000 samples).
+static uint16_t capture_buf[U4RK_MAX_SAMPLE_COUNT];
 static bool capture_valid;
 // Window for the next `start acq` (`set samples`), and length of the last one.
 static uint32_t raw_window = U4RK_RAW_SAMPLE_COUNT;
@@ -96,12 +96,12 @@ void samples_cmd(const char *args)
            (unsigned)U4RK_WINDOW_NS(raw_window));
 }
 
-// Usage: set samples <1..8000>  (default 8000; applies to the next start acq)
+// Usage: set samples <1..24000>  (default 8000; applies to the next start acq)
 void set_samples_cmd(const char *args)
 {
     int value = atoi(args);
-    if (value < 1 || value > (int)U4RK_RAW_SAMPLE_COUNT) {
-        printf("sample count must be 1..%u\n", (unsigned)U4RK_RAW_SAMPLE_COUNT);
+    if (value < 1 || value > (int)U4RK_MAX_SAMPLE_COUNT) {
+        printf("sample count must be 1..%u\n", (unsigned)U4RK_MAX_SAMPLE_COUNT);
         return;
     }
     raw_window = (uint32_t)value;

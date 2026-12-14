@@ -34,7 +34,7 @@ for captures. Useful commands:
 | `status` | one-line machine-readable state (see dsp_output_formats.md) |
 | `help` | list all commands |
 | `read_raw` | capture the raw sample window (8000 by default) → one raw frame |
-| `set samples <1..8000>` / `samples` | set / show the raw sample window |
+| `set samples <1..24000>` / `samples` | set / show the raw sample window |
 | `read_fft` | capture 4096-sample Hilbert envelope → one envelope frame |
 | `acq raw\|envelope\|alaw` | one capture of the given type |
 | `dsp selftest` | stream the deterministic self-test vectors |

@@ -133,7 +133,7 @@ prompt:
 | Command | Arguments | Description |
 |---------|-----------|-------------|
 | `start acq <pon> <poff> <damp>` | nanoseconds | Fire pulse, DMA-capture the sample window (8000 by default) |
-| `set samples <N>` | 1–8000 | Set the sample window (60 samples per µs) |
+| `set samples <N>` | 1–24000 | Set the sample window (60 samples per µs) |
 | `samples` | — | Print the current sample window |
 | `write dac <N>` | 0–1023 | Set TGC gain (MCP4812 10-bit DAC) |
 | `read` | — | Return last captured buffer (hex, comma-separated 10-bit values) |
@@ -154,7 +154,7 @@ prompt:
 ### Acquisition window
 
 Raw captures record 8000 samples (133 µs at 60 MS/s) by default. Firmware
-≥ 0.1.13 can shorten this on both builds, from 1 to 8000 samples:
+≥ 0.1.14 can change this on both builds, from 1 to 24000 samples (400 µs):
 
 ```python
 probe.set_window_us(20)      # 20 µs = 1200 samples
@@ -162,13 +162,15 @@ probe.set_samples(1200)      # the same, in samples
 frame = probe.read_raw()     # 1200 samples
 ```
 
-The setting lasts until the board reboots. A shorter window allows a higher
-repetition rate, mainly because there is less data to send over USB: the capture
-itself takes at most 133 µs. On the DSP build, `stream start raw <rate_hz>`
-accepts up to:
+The setting lasts until the board reboots. A longer window reaches deeper echoes;
+a shorter one allows a higher repetition rate, mainly because there is less data
+to send over USB: the capture itself takes at most 400 µs. On the DSP build,
+`stream start raw <rate_hz>` accepts up to:
 
 | Window | Max. raw stream rate |
 |---|---|
+| 24000 samples (400 µs) | 17 Hz |
+| 16000 samples (267 µs) | 25 Hz |
 | 4096–8000 samples (68–133 µs) | 100 Hz |
 | 2400 samples (40 µs) | 169 Hz |
 | 1200 samples (20 µs) | 335 Hz |
@@ -189,7 +191,7 @@ protocol (64-byte header + CRC32) with two capture modes:
   [Acquisition window](#acquisition-window).
 - **`read_fft`** — 4096-sample Hilbert envelope.
 
-plus `samples`, `set samples <1..8000>`,
+plus `samples`, `set samples <1..24000>`,
 `acq raw|envelope|alaw`, `stream start|stop`, `dsp scale|selftest`,
 `dac write <0..1023>`, `pulse config <neg_ns> <damp_ns> <pos_ns> <neg-first|pos-first>`,
 `pulser arm|disarm`, `status`, `help`, `version`, `reboot-dfu`.
@@ -210,7 +212,7 @@ Transducer
    ├──► TX path: PIO pulser GPIO11/12 (P+/P-) + GPIO16/17 (PDAMP/OE) → MD1213 + TC6320 → ±24 V three-level pulse
    │
    └──► RX path: T/R protection → AD8331 TGC (gain set by MCP4812 DAC)
-                  → 60 Msps 10-bit ADC (PIO + DMA, up to 8000 samples/acquisition)
+                  → 60 Msps 10-bit ADC (PIO + DMA, up to 24000 samples/acquisition)
                   → USB CDC → Python
 ```
 

@@ -358,8 +358,8 @@ class UltrasonicAcquisition:
                       already exists in `h5_path`, the cached version is
                       loaded and returned — the hardware is NOT triggered.
                       Set True to force re-acquisition and replace the cache.
-        `samples`   : acquisition window in samples (1..8000, at 60 per µs;
-                      firmware >= 0.1.13). It stays set on the board for later
+        `samples`   : acquisition window in samples (1..24000, at 60 per µs;
+                      firmware >= 0.1.14). It stays set on the board for later
                       shots. None (default) keeps the board's current window.
                       It is not part of the dedup key: a cached trace of another
                       length raises ValueError unless `overwrite` is True.

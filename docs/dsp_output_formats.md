@@ -66,11 +66,11 @@ It is a space-separated list of `key=value` tokens. Field by field:
 | `envelope_max_rate` | `50` | Max accepted `stream` rate for `envelope`, in Hz. |
 | `alaw_max_rate` | `70` | Max accepted `stream` rate for `alaw`, in Hz. |
 | `cmsis` | `1.17.0` | CMSIS-DSP library version compiled in. |
-| `raw_samples` | `8000` | Raw capture window in samples (`set samples`, fw ≥ 0.1.13). |
-| `raw_max_rate` | `100` | Max accepted `stream` rate for `raw` at the current window, in Hz (fw ≥ 0.1.13). |
+| `raw_samples` | `8000` | Raw capture window in samples (`set samples`, fw ≥ 0.1.14). |
+| `raw_max_rate` | `100` | Max accepted `stream` rate for `raw` at the current window, in Hz (fw ≥ 0.1.14). |
 
-> Raw's max stream rate is 100 Hz for windows of 4096 samples and above, and
-> `825600 / (64 + 2 × samples)` Hz below that, capped at 1000 Hz.
+> Raw's max stream rate is `825600 / (64 + 2 × samples)` Hz, capped at 1000 Hz.
+> Windows up to 8000 samples always accept at least 100 Hz.
 
 ### 2.1 The six DSP stages (`stages_us`)
 
@@ -142,7 +142,7 @@ Failures are `ERR <code> <message>`:
 |---|---|
 | `BUSY` | An operation is already in progress (no free buffer / pipeline busy). |
 | `ARG` | Malformed arguments (bad type, missing/extra token, bad order keyword). |
-| `RANGE` | Value out of range (DAC not 0–1023, scale not in (0, 65535], sample count not 1–8000, pulse below the 40 ns floor). |
+| `RANGE` | Value out of range (DAC not 0–1023, scale not in (0, 65535], sample count not 1–24000, pulse below the 40 ns floor). |
 | `RATE` | Requested stream rate outside `1..max` for that payload type. |
 | `DMA` | Acquisition timed out; the pulser is disarmed. |
 | `COMMAND` | Unknown command. |
