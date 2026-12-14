@@ -209,8 +209,9 @@ class Pic0rick:
         """Trigger a one-shot DSP capture and return the parsed `dsp.Frame`.
 
         Args:
-            payload: 'raw' (read_raw, 8000 samples), 'envelope' (read_fft, 4096)
-                     or 'alaw' (4096). DSP firmware only.
+            payload: 'raw' (read_raw, 8000 samples unless changed with
+                     `set_samples`), 'envelope' (read_fft, 4096) or 'alaw'
+                     (4096). DSP firmware only.
         """
         from pic0rick import dsp
         command = {"raw": "read_raw", "envelope": "read_fft",
@@ -229,13 +230,57 @@ class Pic0rick:
         return self.capture("envelope")
 
     def read_raw(self):
-        """One-shot 8000-sample raw ADC capture as a `dsp.Frame`.
+        """One-shot raw ADC capture as a `dsp.Frame`.
 
+        8000 samples by default; see `set_samples` / `set_window_us`.
         Works on both builds (stdio: `start acq` + `read`).
         """
         if not self.is_dsp:
             return self._stdio_read_raw()
         return self.capture("raw")
+
+    def _samples_command(self, command):
+        """Send a `samples` / `set samples` command, return the reported count."""
+        self.ser.reset_input_buffer()
+        self.ser.write((command + "\n").encode("ascii"))
+        text = pprint(self.sread())
+        m = re.search(r"\bsamples=(\d+)", text)
+        if m is None:
+            raise RuntimeError(
+                "could not read or set the sample window (needs firmware >= "
+                "0.1.13): " + text.strip())
+        return int(m.group(1))
+
+    def get_samples(self):
+        """Return the raw acquisition window, in samples (firmware >= 0.1.13)."""
+        return self._samples_command("samples")
+
+    def set_samples(self, n):
+        """Set the raw acquisition window, in samples (firmware >= 0.1.13).
+
+        Applies to raw captures on both builds until the board reboots; the
+        DSP envelope / A-law captures always use 4096 samples. A shorter window
+        means less data per shot, so shots can be repeated faster.
+
+        Args:
+            n: number of samples, 1..8000 (60 samples per microsecond).
+
+        Returns the sample count confirmed by the board.
+        """
+        from pic0rick import dsp
+        n = int(n)
+        if not 1 <= n <= dsp.MAX_SAMPLE_COUNT:
+            raise ValueError(
+                f"sample count must be 1..{dsp.MAX_SAMPLE_COUNT}, got {n}")
+        return self._samples_command(f"set samples {n}")
+
+    def set_window_us(self, window_us):
+        """Set the raw acquisition window as a duration in microseconds.
+
+        Rounded to the nearest sample; the maximum is 8000 samples (133.3 us).
+        Returns the sample count confirmed by the board.
+        """
+        return self.set_samples(round(window_us * 1e-6 * self.Fech))
 
     def set_gain(self, value):
         """Set the TGC gain DAC, 0..1023.
@@ -289,7 +334,14 @@ class Pic0rick:
         self.ser.reset_input_buffer()
         self.ser.write(("start acq %d %d %d\n"
                         % (positive_ns, negative_ns, damp_ns)).encode("ascii"))
-        text = pprint(self.sread())
+        # Stop at the firmware's final line rather than waiting for the serial
+        # timeout, which would dominate the repetition rate.
+        text, deadline = "", time.time() + 2
+        while time.time() < deadline:
+            text += self.ser.readline().decode("utf-8", "replace")
+            if any(s in text for s in ("Acquisition ended", "ADC timeout",
+                                       "acquisition busy", "out of range")):
+                break
         if "Acquisition ended" not in text:
             raise RuntimeError("acquisition failed: " + text.strip())
         self.last_reply = "Acquisition ended"

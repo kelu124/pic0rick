@@ -66,9 +66,11 @@ It is a space-separated list of `key=value` tokens. Field by field:
 | `envelope_max_rate` | `50` | Max accepted `stream` rate for `envelope`, in Hz. |
 | `alaw_max_rate` | `70` | Max accepted `stream` rate for `alaw`, in Hz. |
 | `cmsis` | `1.17.0` | CMSIS-DSP library version compiled in. |
+| `raw_samples` | `8000` | Raw capture window in samples (`set samples`, fw ≥ 0.1.13). |
+| `raw_max_rate` | `100` | Max accepted `stream` rate for `raw` at the current window, in Hz (fw ≥ 0.1.13). |
 
-> Raw's max stream rate (100 Hz, `U4RK_RAW_MAX_RATE_HZ`) is **not** printed in
-> the status line — only `envelope_max_rate` and `alaw_max_rate` are.
+> Raw's max stream rate is 100 Hz for windows of 4096 samples and above, and
+> `825600 / (64 + 2 × samples)` Hz below that, capped at 1000 Hz.
 
 ### 2.1 The six DSP stages (`stages_us`)
 
@@ -123,6 +125,7 @@ OK commands=status|help|pulser arm|pulser disarm|pulse config <negative_ns> <dam
 | `pulser arm` / `pulser disarm` | `OK pulser armed` / `OK pulser disarmed` |
 | `pulse config N D P order` | `OK pulse=N/D/P/order` (actual, tick-rounded values) |
 | `dac write V` | `OK dac=V` |
+| `samples` / `set samples N` | `OK samples=N window_ns=W raw_max_rate=R` |
 | `dsp scale R` | `OK scale=R` |
 | `dsp selftest` | `OK selftest frames=21 cases=7` (then 21 binary frames) |
 | `acq <type>` | `OK capture started type=<type>` (then 1 binary frame) |
@@ -139,7 +142,7 @@ Failures are `ERR <code> <message>`:
 |---|---|
 | `BUSY` | An operation is already in progress (no free buffer / pipeline busy). |
 | `ARG` | Malformed arguments (bad type, missing/extra token, bad order keyword). |
-| `RANGE` | Value out of range (DAC not 0–1023, scale not in (0, 65535], pulse below the 40 ns floor). |
+| `RANGE` | Value out of range (DAC not 0–1023, scale not in (0, 65535], sample count not 1–8000, pulse below the 40 ns floor). |
 | `RATE` | Requested stream rate outside `1..max` for that payload type. |
 | `DMA` | Acquisition timed out; the pulser is disarmed. |
 | `COMMAND` | Unknown command. |

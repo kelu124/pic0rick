@@ -23,7 +23,7 @@
 #endif
 
 #define U4RK_COMMAND_BUFFER_SIZE 160u
-#define U4RK_RESPONSE_BUFFER_SIZE 512u
+#define U4RK_RESPONSE_BUFFER_SIZE 768u
 #define U4RK_CONTROL_TIMEOUT_MS 2000u
 
 typedef struct {
@@ -40,6 +40,7 @@ static uint8_t capture_raw_index;
 static u4rk_capture_job_t capture_job;
 static uint32_t next_sequence;
 static float alaw_reference = U4RK_ALAW_DEFAULT_REFERENCE;
+static uint32_t raw_window = U4RK_RAW_SAMPLE_COUNT;   /* `set samples` */
 
 static char command_buffer[U4RK_COMMAND_BUFFER_SIZE];
 static size_t command_length;
@@ -164,10 +165,22 @@ static bool parse_payload_type(const char *text,
     return true;
 }
 
+/* Shorter raw windows make smaller USB frames, so they may stream faster. */
+static uint32_t raw_maximum_rate(void) {
+    uint32_t frame_bytes =
+        U4RK_HEADER_SIZE + raw_window * (uint32_t)sizeof(uint16_t);
+    uint32_t rate = U4RK_RAW_STREAM_BYTES_PER_S / frame_bytes;
+    if (rate < U4RK_RAW_MAX_RATE_HZ) {
+        return U4RK_RAW_MAX_RATE_HZ;
+    }
+    return rate > U4RK_RAW_SHORT_MAX_RATE_HZ ? U4RK_RAW_SHORT_MAX_RATE_HZ
+                                             : rate;
+}
+
 static uint32_t maximum_rate(u4rk_payload_type_t type) {
     switch (type) {
         case U4RK_PAYLOAD_RAW:
-            return U4RK_RAW_MAX_RATE_HZ;
+            return raw_maximum_rate();
         case U4RK_PAYLOAD_ENVELOPE:
             return U4RK_ENVELOPE_MAX_RATE_HZ;
         case U4RK_PAYLOAD_ALAW:
@@ -184,11 +197,11 @@ static bool operation_busy(void) {
            !u4rk_pipeline_processing_idle();
 }
 
-/* Raw captures the long window; envelope/A-law use the fixed FFT length. */
+/* Raw captures the configured window; envelope/A-law use the fixed FFT length. */
 static uint32_t sample_count_for(u4rk_payload_type_t type) {
     return (type == U4RK_PAYLOAD_ENVELOPE || type == U4RK_PAYLOAD_ALAW)
                ? U4RK_SAMPLE_COUNT
-               : U4RK_RAW_SAMPLE_COUNT;
+               : raw_window;
 }
 
 static bool begin_capture(u4rk_payload_type_t type, uint16_t extra_flags) {
@@ -439,6 +452,7 @@ static void send_help(void) {
         "pulse config <negative_ns> <damp_ns> <positive_ns> "
         "<neg-first|pos-first>|dac write <0..1023>|"
         "dsp scale <reference>|dsp selftest|"
+        "samples|set samples <1..8000>|"
         "acq <raw|envelope|alaw>|read_raw|read_fft|"
         "stream start <raw|envelope|alaw> <rate_hz>|stream stop|"
 #ifdef MUX
@@ -458,7 +472,8 @@ static void send_status(void) {
         "pulser=%s pulse=%u/%u/%u/%s dac=%u scale=%.6g "
         "stream=%s/%u drops=%u stages_us=%u/%u/%u/%u/%u/%u "
         "dsp_us=%u worst_us=%u performance=%s "
-        "envelope_max_rate=%u alaw_max_rate=%u cmsis=%s",
+        "envelope_max_rate=%u alaw_max_rate=%u cmsis=%s "
+        "raw_samples=%u raw_max_rate=%u",
         PICO_PROGRAM_VERSION_STRING,
         U4RK_SAMPLE_COUNT, U4RK_SAMPLE_RATE_HZ,
         u4rk_pulser_is_armed() ? "armed" : "disarmed",
@@ -473,7 +488,14 @@ static void send_status(void) {
         metrics.worst_total_us <= U4RK_DSP_TARGET_US
             ? "ok" : "over-budget",
         U4RK_ENVELOPE_MAX_RATE_HZ, U4RK_ALAW_MAX_RATE_HZ,
-        U4RK_CMSIS_DSP_VERSION);
+        U4RK_CMSIS_DSP_VERSION,
+        (unsigned)raw_window, (unsigned)raw_maximum_rate());
+}
+
+static void send_samples(void) {
+    send_ok("samples=%u window_ns=%u raw_max_rate=%u", (unsigned)raw_window,
+            (unsigned)U4RK_WINDOW_NS(raw_window),
+            (unsigned)raw_maximum_rate());
 }
 
 static void legacy_read(void) {
@@ -659,6 +681,30 @@ static void process_command(char *line) {
         return;
     }
 
+    if (strcmp(first, "samples") == 0 && second == NULL) {
+        send_samples();
+        return;
+    }
+
+    /* Raw window length; applies to read_raw, acq/stream raw and start acq. */
+    if (strcmp(first, "set") == 0 && second != NULL &&
+        strcmp(second, "samples") == 0) {
+        char *value_text = strtok_r(NULL, " \t", &save);
+        char *extra = strtok_r(NULL, " \t", &save);
+        uint32_t value;
+        if (operation_busy()) {
+            send_error("BUSY", "operation in progress");
+        } else if (!parse_u32(value_text, &value) || value < 1u ||
+                   value > U4RK_RAW_SAMPLE_COUNT || extra != NULL) {
+            send_error("RANGE", "sample count must be 1..%u",
+                       (unsigned)U4RK_RAW_SAMPLE_COUNT);
+        } else {
+            raw_window = value;
+            send_samples();
+        }
+        return;
+    }
+
     if (strcmp(first, "dsp") == 0 && second != NULL) {
         if (strcmp(second, "scale") == 0) {
             char *reference_text = strtok_r(NULL, " \t", &save);
@@ -706,7 +752,7 @@ static void process_command(char *line) {
         return;
     }
 
-    /* read_raw: one-shot 8000-sample raw ADC capture (no FFT). */
+    /* read_raw: one-shot raw ADC capture of raw_window samples (no FFT). */
     if (strcmp(first, "read_raw") == 0 && second == NULL) {
         if (operation_busy()) {
             send_error("BUSY", "operation in progress");
@@ -714,7 +760,7 @@ static void process_command(char *line) {
             send_error("BUSY", "no acquisition buffer");
         } else {
             send_ok("capture started type=raw samples=%u",
-                    (unsigned)U4RK_RAW_SAMPLE_COUNT);
+                    (unsigned)raw_window);
         }
         return;
     }

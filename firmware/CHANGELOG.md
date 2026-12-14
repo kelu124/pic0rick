@@ -8,6 +8,17 @@ This file and `version.yaml` are the version record — editing them does not
 itself trigger a version bump. Every firmware version bump must add an entry
 here (see `docs/claude/README.md`).
 
+## 0.1.13 — 2026-12-14
+- **Configurable raw acquisition window (both builds):** `set samples <1..8000>`
+  sets how many samples a raw capture records and `samples` reports it. The
+  default stays 8000. On the DSP build it applies to `read_raw`, `acq raw`,
+  `stream start raw` and the legacy `start acq`; envelope / A-law stay at 4096.
+- DSP build: the raw stream rate limit now rises as the window shrinks (100 Hz
+  at 4096 samples and above, 335 Hz at 1200, at most 1 kHz). `status` gains
+  `raw_samples` and `raw_max_rate`.
+- A capture no longer completes before its pulse + damp sequence has finished,
+  so a window shorter than the pulse cannot cut the pulse or the damping.
+
 ## 0.1.11 — 2026-09-13
 - **Fix MUX/pulser PIO1 state-machine conflict (no-echo on MUX builds):**
   `max14866_init` hardcoded PIO1 `sm0`, but the shared pulser

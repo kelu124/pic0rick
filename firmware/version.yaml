@@ -8,5 +8,5 @@
 # `changes` is a short, single-line, double-quoted summary of what changed vs
 # the previous version. It is embedded in the binary (the `version` CLI command)
 # and used as the GitHub release body by .github/workflows/firmware.yml.
-version: "0.1.12"
-changes: "Report the Pico unique board ID: new uid: line in `version`, and (stdio build) a connect banner `pic0rick firmware vX uid: ...` printed once when the host first opens the port."
+version: "0.1.13"
+changes: "Configurable raw acquisition window on both builds: `set samples <1..8000>` / `samples` (default 8000). DSP build: shorter windows allow faster raw streaming (up to 1 kHz)."

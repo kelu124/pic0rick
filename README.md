@@ -132,7 +132,9 @@ prompt:
 
 | Command | Arguments | Description |
 |---------|-----------|-------------|
-| `start acq <pon> <poff> <damp>` | nanoseconds | Fire pulse, DMA-capture 8000 samples |
+| `start acq <pon> <poff> <damp>` | nanoseconds | Fire pulse, DMA-capture the sample window (8000 by default) |
+| `set samples <N>` | 1–8000 | Set the sample window (60 samples per µs) |
+| `samples` | — | Print the current sample window |
 | `write dac <N>` | 0–1023 | Set TGC gain (MCP4812 10-bit DAC) |
 | `read` | — | Return last captured buffer (hex, comma-separated 10-bit values) |
 | `write mux <hex>` | hex word | Write the MAX14866 shift register *(MUX builds)* |
@@ -149,16 +151,46 @@ prompt:
 
 **`gain`** — raw 10-bit DAC value (0–1023) controlling the VGAIN pin of the AD8331 TGC amplifier (7.5 dB to 55.5 dB range). The example notebook uses values in the 0–500 range.
 
+### Acquisition window
+
+Raw captures record 8000 samples (133 µs at 60 MS/s) by default. Firmware
+≥ 0.1.13 can shorten this on both builds, from 1 to 8000 samples:
+
+```python
+probe.set_window_us(20)      # 20 µs = 1200 samples
+probe.set_samples(1200)      # the same, in samples
+frame = probe.read_raw()     # 1200 samples
+```
+
+The setting lasts until the board reboots. A shorter window allows a higher
+repetition rate, mainly because there is less data to send over USB: the capture
+itself takes at most 133 µs. On the DSP build, `stream start raw <rate_hz>`
+accepts up to:
+
+| Window | Max. raw stream rate |
+|---|---|
+| 4096–8000 samples (68–133 µs) | 100 Hz |
+| 2400 samples (40 µs) | 169 Hz |
+| 1200 samples (20 µs) | 335 Hz |
+| 380 samples or fewer (≤ 6.3 µs) | 1000 Hz |
+
+These are accepted limits, not guaranteed throughput: check the dropped-frame
+count in the frame header or in `status`. The window always starts at the pulse,
+so it must be long enough to include the deepest echo. The 4096-sample envelope
+and A-law captures are not affected.
+
 ### DSP build (RP2350)
 
 Building with `-DDSP=ON` (RP2350/`pico2`) adds an on-board DSP path: a float32
 CMSIS-DSP Hilbert envelope. Instead of the text REPL it speaks a binary framed
 protocol (64-byte header + CRC32) with two capture modes:
 
-- **`read_raw`** — 8000 raw ADC samples (no FFT).
+- **`read_raw`** — 8000 raw ADC samples by default (no FFT); see
+  [Acquisition window](#acquisition-window).
 - **`read_fft`** — 4096-sample Hilbert envelope.
 
-plus `acq raw|envelope|alaw`, `stream start|stop`, `dsp scale|selftest`,
+plus `samples`, `set samples <1..8000>`,
+`acq raw|envelope|alaw`, `stream start|stop`, `dsp scale|selftest`,
 `dac write <0..1023>`, `pulse config <neg_ns> <damp_ns> <pos_ns> <neg-first|pos-first>`,
 `pulser arm|disarm`, `status`, `help`, `version`, `reboot-dfu`.
 
@@ -178,7 +210,7 @@ Transducer
    ├──► TX path: PIO pulser GPIO11/12 (P+/P-) + GPIO16/17 (PDAMP/OE) → MD1213 + TC6320 → ±24 V three-level pulse
    │
    └──► RX path: T/R protection → AD8331 TGC (gain set by MCP4812 DAC)
-                  → 60 Msps 10-bit ADC (PIO + DMA, 8000 samples/acquisition)
+                  → 60 Msps 10-bit ADC (PIO + DMA, up to 8000 samples/acquisition)
                   → USB CDC → Python
 ```
 

@@ -8,12 +8,15 @@
 /* Sample counts are mode-dependent, not build-dependent:
  *   - FFT/envelope path (read_fft) is fixed at 4096, the max power-of-two the
  *     CMSIS arm_rfft_fast_f32 supports.
- *   - Raw path (read_raw) captures 8000 (matches the historical mainline depth).
+ *   - Raw path (read_raw) captures 8000 by default (the historical mainline
+ *     depth); `set samples <n>` shortens it at runtime, down to 1.
  * Buffers are sized to U4RK_MAX_SAMPLE_COUNT. */
 #define U4RK_SAMPLE_COUNT             4096u   /* FFT/envelope length */
-#define U4RK_RAW_SAMPLE_COUNT         8000u   /* raw-only length */
+#define U4RK_RAW_SAMPLE_COUNT         8000u   /* raw-only length: default + max */
 #define U4RK_MAX_SAMPLE_COUNT         U4RK_RAW_SAMPLE_COUNT
 #define U4RK_SAMPLE_RATE_HZ           60000000u
+/* Duration of an n-sample window in ns (60 MS/s = 50/3 ns per sample). */
+#define U4RK_WINDOW_NS(n)             ((n) * 50u / 3u)
 #define U4RK_PROTOCOL_VERSION         1u
 #define U4RK_HEADER_SIZE              64u
 /* Largest payload across modes: 4096 floats (16384 B) > 8000 u16 (16000 B). */
@@ -22,7 +25,12 @@
 #define U4RK_RAW_BUFFER_COUNT         2u
 #define U4RK_OUTPUT_SLOT_COUNT        2u
 #define U4RK_ALAW_DEFAULT_REFERENCE   512.0f
+/* Raw stream limit. 100 Hz is always accepted; shorter windows may go faster, up
+ * to the USB byte rate of 4096-sample frames at 100 Hz, capped at 1 kHz. */
 #define U4RK_RAW_MAX_RATE_HZ          100u
+#define U4RK_RAW_STREAM_BYTES_PER_S   \
+    (U4RK_RAW_MAX_RATE_HZ * (U4RK_HEADER_SIZE + 4096u * 2u))
+#define U4RK_RAW_SHORT_MAX_RATE_HZ    1000u
 #define U4RK_ENVELOPE_MAX_RATE_HZ     50u
 #define U4RK_ALAW_MAX_RATE_HZ         70u
 #define U4RK_DSP_TARGET_US            4500u
@@ -75,7 +83,7 @@ typedef struct {
     uint32_t sequence;
     /* Internal USB-session tag; it is not serialized in the wire header. */
     uint32_t session_id;
-    uint32_t sample_count;   /* captured length: 8000 raw, 4096 fft/envelope */
+    uint32_t sample_count;   /* captured length: 1..8000 raw, 4096 fft/envelope */
     uint32_t sample_rate_hz;
     uint64_t capture_timestamp_us;
     float alaw_reference;
