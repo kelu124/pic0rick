@@ -5,6 +5,12 @@ finished. Each entry links to its commit log in `docs/claude/commits/`.
 
 ---
 
+## 2026-12-14
+
+- **Configurable acquisition window** (fw 0.1.14, py 0.1.11): the sample
+  count is now a serial command, `set samples <1..24000>` (was Q4). See
+  `commits/2026-12-14-configurable-sample-window.md`.
+
 ## 2026-10-24
 
 - **Board UID + stdio/DSP auto-detect** (fw 0.1.12, py 0.1.9). See

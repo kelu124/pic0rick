@@ -30,9 +30,12 @@ typedef struct
     command_func_t func;
 } command_t;
 
-// Single-threaded stdio build: one raw capture buffer (8000 samples).
-static uint16_t capture_buf[U4RK_RAW_SAMPLE_COUNT];
+// Single-threaded stdio build: one raw capture buffer (up to 24000 samples).
+static uint16_t capture_buf[U4RK_MAX_SAMPLE_COUNT];
 static bool capture_valid;
+// Window for the next `start acq` (`set samples`), and length of the last one.
+static uint32_t raw_window = U4RK_RAW_SAMPLE_COUNT;
+static uint32_t capture_count = U4RK_RAW_SAMPLE_COUNT;
 
 //---------------------------------------------------------------------------
 // UNIQUE BOARD ID (64-bit flash/OTP ID, as 16 hex chars)
@@ -85,11 +88,32 @@ void write_dac_cmd(const char *args)
 }
 
 //---------------------------------------------------------------------------
+// SAMPLES COMMANDS (acquisition window length)
+//--------------------------------------------------------------------------
+void samples_cmd(const char *args)
+{
+    printf("samples=%u window_ns=%u\n", (unsigned)raw_window,
+           (unsigned)U4RK_WINDOW_NS(raw_window));
+}
+
+// Usage: set samples <1..24000>  (default 8000; applies to the next start acq)
+void set_samples_cmd(const char *args)
+{
+    int value = atoi(args);
+    if (value < 1 || value > (int)U4RK_MAX_SAMPLE_COUNT) {
+        printf("sample count must be 1..%u\n", (unsigned)U4RK_MAX_SAMPLE_COUNT);
+        return;
+    }
+    raw_window = (uint32_t)value;
+    samples_cmd(NULL);
+}
+
+//---------------------------------------------------------------------------
 // START ACQ COMMAND (shared pulser + ADC capture)
 //--------------------------------------------------------------------------
 // Usage: start acq [pon_ns] [poff_ns] [damp_ns]  (defaults 200/200/2000)
 // Mapped onto the shared pulser: positive_ns=pon, negative_ns=poff,
-// damp_ns=damp, positive-first. Captures U4RK_RAW_SAMPLE_COUNT (8000) samples.
+// damp_ns=damp, positive-first. Captures raw_window samples (`set samples`).
 void start_acq_cmd(const char *args)
 {
     uint32_t pon = 200, poff = 200, damp = 2000;
@@ -109,13 +133,13 @@ void start_acq_cmd(const char *args)
     }
     u4rk_pulser_arm();
 
-    if (!u4rk_capture_start(capture_buf, U4RK_RAW_SAMPLE_COUNT)) {
+    if (!u4rk_capture_start(capture_buf, raw_window)) {
         u4rk_pulser_disarm();
         printf("acquisition busy\n");
         return;
     }
-    printf("Acquisition of %u samples started\n",
-           (unsigned)U4RK_RAW_SAMPLE_COUNT);
+    capture_count = raw_window;
+    printf("Acquisition of %u samples started\n", (unsigned)capture_count);
 
     u4rk_capture_state_t state;
     do {
@@ -138,7 +162,7 @@ void start_acq_cmd(const char *args)
 void read_cmd(const char *args)
 {
     printf("----------Start of ACQ----------\n");
-    for (uint32_t i = 0; i < U4RK_RAW_SAMPLE_COUNT; ++i) {
+    for (uint32_t i = 0; i < capture_count; ++i) {
         printf("%X,", ((capture_buf[i] >> 1) & 0x3FF));
     }
     printf("\n-----------End of ACQ-----------\n");
@@ -148,6 +172,8 @@ command_t command_list[] = {
     {"start acq", start_acq_cmd},
     {"write dac", write_dac_cmd},
     {"read", read_cmd},
+    {"samples", samples_cmd},
+    {"set samples", set_samples_cmd},
     {"version", version_cmd},
     {"reboot-dfu", reboot_dfu_cmd},
 #ifdef MUX

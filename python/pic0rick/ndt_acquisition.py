@@ -342,6 +342,7 @@ class UltrasonicAcquisition:
         piezo_bandwidth: Optional[float] = None,
         h5_path: Optional[str] = None,
         overwrite: bool = False,
+        samples: Optional[int] = None,
     ) -> "UltrasonicAcquisition":
         """
         Trigger an acquisition and wrap the resulting trace.
@@ -357,6 +358,11 @@ class UltrasonicAcquisition:
                       already exists in `h5_path`, the cached version is
                       loaded and returned — the hardware is NOT triggered.
                       Set True to force re-acquisition and replace the cache.
+        `samples`   : acquisition window in samples (1..24000, at 60 per µs;
+                      firmware >= 0.1.14). It stays set on the board for later
+                      shots. None (default) keeps the board's current window.
+                      It is not part of the dedup key: a cached trace of another
+                      length raises ValueError unless `overwrite` is True.
 
         `piezo_id` / `piezo_central_freq` / `piezo_bandwidth` are stored as
         metadata. On a cache hit, if any of them are passed and differ from
@@ -368,6 +374,11 @@ class UltrasonicAcquisition:
                    int(damp), str(target), str(piezo_id))
             cached = _load_by_key(h5_path, key)
             if cached is not None:
+                if samples is not None and len(cached.signal) != int(samples):
+                    raise ValueError(
+                        f"{h5_path} already holds this acquisition with "
+                        f"{len(cached.signal)} samples, not {int(samples)}; "
+                        "pass overwrite=True to replace it")
                 dirty = False
                 if (piezo_central_freq is not None
                         and cached.piezo_central_freq != piezo_central_freq):
@@ -384,8 +395,10 @@ class UltrasonicAcquisition:
         if probe is None:
             probe = get_probe()
         # DSP-build (-DDSP) commands: set gain, configure + arm the pulser, then
-        # a raw capture (8000 samples). pon/poff map to the P+/P- durations, so
+        # a raw capture. pon/poff map to the P+/P- durations, so
         # positive_ns=pon, negative_ns=poff, fired positive-first.
+        if samples is not None:
+            probe.set_samples(samples)
         probe.set_gain(gain)
         probe.configure_pulse(negative_ns=poff, damp_ns=damp,
                               positive_ns=pon, order="pos-first")

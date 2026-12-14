@@ -8,6 +8,23 @@ This file and `version.yaml` are the version record — editing them does not
 itself trigger a version bump. Every firmware version bump must add an entry
 here (see `docs/claude/README.md`).
 
+## 0.1.14 — 2026-12-14
+- **Configurable acquisition window (both builds):** `set samples <1..24000>`
+  sets how many samples a capture records and `samples` reports it. The default
+  stays 8000. It applies to every capture mode; envelope / A-law use at most 4096
+  samples (the longest FFT), so their default is unchanged too.
+- DSP build: envelope / A-law windows below 4096 use the next power-of-two FFT
+  (zero-padded), which takes less time.
+- DSP build: stream rate limits now follow the window, up to 1 kHz. With the
+  default window they are unchanged (raw 100 / envelope 50 / A-law 70 Hz); a
+  24000-sample raw window allows 17 Hz. `status` gains `raw_samples` and
+  `raw_max_rate`; `samples`, `envelope_max_rate` and `alaw_max_rate` now follow
+  the window.
+- Raw buffers grew from 8000 to 24000 samples. DSP frames can now be up to
+  48064 bytes; hosts older than Python 0.1.11 reject frames above 8000 samples.
+- A capture no longer completes before its pulse + damp sequence has finished,
+  so a window shorter than the pulse cannot cut the pulse or the damping.
+
 ## 0.1.11 — 2026-09-13
 - **Fix MUX/pulser PIO1 state-machine conflict (no-echo on MUX builds):**
   `max14866_init` hardcoded PIO1 `sm0`, but the shared pulser

@@ -33,8 +33,9 @@ for captures. Useful commands:
 | `version` | firmware version, board/chip, options, git hash, release URL |
 | `status` | one-line machine-readable state (see dsp_output_formats.md) |
 | `help` | list all commands |
-| `read_raw` | capture 8000 raw ADC samples → one raw frame |
-| `read_fft` | capture 4096-sample Hilbert envelope → one envelope frame |
+| `read_raw` | capture the raw sample window (8000 by default) → one raw frame |
+| `set samples <1..24000>` / `samples` | set / show the sample window (envelope / A-law use at most 4096) |
+| `read_fft` | capture the Hilbert envelope (4096 samples by default) → one envelope frame |
 | `acq raw\|envelope\|alaw` | one capture of the given type |
 | `dsp selftest` | stream the deterministic self-test vectors |
 | `dsp scale <ref>` | set the A-law full-scale reference |

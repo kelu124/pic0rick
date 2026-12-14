@@ -27,9 +27,10 @@ discoveries logged since.
 - [ ] **[maintainer]** Document hardware-safe upper limits for `pon` / `poff` /
   `damp` (ns). Firmware accepts any `int`; the pulser board has real limits
   (inductor saturation, HV cap discharge). (was Q3)
-- [ ] **[mixed]** `SAMPLE_COUNT` is hardcoded to 8000 in `firmware/adc/adc.h`.
-  Decide whether to expose it as a serial command (needs a runtime-sized DMA
-  buffer) or keep it a compile-time constant; document the choice. (was Q4)
+- [ ] **[mixed]** Test `set samples` (fw 0.1.14) on hardware, both builds: echo
+  with a short and a 24000-sample window, a window shorter than the pulse + damp time, and the
+  sustained `stream start raw|envelope|alaw` rate without drops for a few window
+  lengths (the limits are calculated from the old 4096-sample ones).
 
 ## Hardware
 

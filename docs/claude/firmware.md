@@ -38,8 +38,9 @@ then loops printing a `run> ` prompt and reading a line. `main.c`'s
 
 | Command | Handler | Purpose |
 |---|---|---|
-| `start acq [pon] [poff] [damp]` | `start_acq_cmd` | Configure+arm shared pulser, capture 8000 samples |
-| `read` | `read_cmd` | Dump the captured 8000 ADC samples (hex) |
+| `start acq [pon] [poff] [damp]` | `start_acq_cmd` | Configure+arm shared pulser, capture the raw window (default 8000) |
+| `read` | `read_cmd` | Dump the last capture (hex) |
+| `set samples <n>` / `samples` | `set_samples_cmd` / `samples_cmd` | Set / print the capture window, 1..24000 (DSP build has the same commands) |
 | `write dac <v>` | `write_dac_cmd` | Write the gain DAC (MCP4812, spi1) |
 | `version` | `version_cmd` | Print version, changes, board/chip, mux, git hash, release URL |
 | `reboot-dfu` | `reboot_dfu_cmd` | Reboot into the USB bootloader (BOOTSEL) via `reset_usb_boot` |
@@ -134,6 +135,14 @@ cd firmware && ./build.sh          # builds SIX variants into firmware/dist/:
 
 ## Work log
 
+- 2026-12-14: v0.1.14 — **configurable capture window** (`set samples` /
+  `samples`, both builds). Envelope / A-law take min(window, 4096) and use the
+  next power-of-two FFT, zero-padded. Default 8000, max 24000 (static
+  buffers; the DSP build needs ~14 B of RAM per sample). Only the DMA/PIO count
+  changes. `u4rk_capture_poll` holds DONE until the pulse + damp sequence is over,
+  because callers disarm on DONE and a short window would cut the pulse. Stream
+  limits scale with frame size and FFT length (`maximum_rate`). Compiled, **not yet
+  run on hardware**.
 - 2026-09-12: First-glance survey and this note created. Removed the untracked
   `firmware/.env` (Wi-Fi creds) and added `.env` to `firmware/.gitignore`. No
   source-code changes made to `firmware/`.

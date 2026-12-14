@@ -28,6 +28,7 @@ static dma_channel_config dma_config;
 static bool pulser_armed;
 static bool capture_active;
 static uint64_t capture_started_us;
+static uint32_t pulse_hold_us;
 static u4rk_pulse_config_t pulse_config = {
     .negative_ns = 96,
     .damp_ns = 6000,
@@ -172,6 +173,18 @@ static void queue_pulse(void) {
     queue_state(pulser_gate_sm, 3u, damp_ticks);  /* OE + PDAMP damping */
 }
 
+/* Time the pulse + damp sequence needs, rounded up. Bounded by the default
+ * window, which is when a long damp phase has always been cut off. */
+static uint32_t pulse_sequence_us(void) {
+    uint64_t total_ns = (uint64_t)pulse_config.negative_ns +
+                        pulse_config.positive_ns + pulse_config.damp_ns;
+    uint32_t limit_ns = U4RK_WINDOW_NS(U4RK_RAW_SAMPLE_COUNT);
+    if (total_ns > limit_ns) {
+        total_ns = limit_ns;
+    }
+    return (uint32_t)(total_ns / 1000u) + 2u;
+}
+
 bool u4rk_capture_start(uint16_t *destination, uint32_t sample_count) {
     if (capture_active || destination == NULL || sample_count == 0u ||
         sample_count > U4RK_MAX_SAMPLE_COUNT) {
@@ -191,8 +204,10 @@ bool u4rk_capture_start(uint16_t *destination, uint32_t sample_count) {
 
     /* x-- executes x+1 iterations, hence N-1 for exactly sample_count samples. */
     pio_sm_put(adc_pio, adc_sm, sample_count - 1u);
+    pulse_hold_us = 0u;
     if (pulser_armed) {
         queue_pulse();
+        pulse_hold_us = pulse_sequence_us();
     }
 
     dma_start_channel_mask(1u << dma_channel);
@@ -213,6 +228,11 @@ u4rk_capture_state_t u4rk_capture_poll(void) {
     }
     if (!dma_channel_is_busy(dma_channel)) {
         pio_sm_set_enabled(adc_pio, adc_sm, false);
+        /* A short window can end before the pulser has finished. Completing now
+         * would let the caller disarm (or restart) it mid-pulse or mid-damp. */
+        if ((time_us_64() - capture_started_us) < pulse_hold_us) {
+            return U4RK_CAPTURE_ACTIVE;
+        }
         capture_active = false;
         return U4RK_CAPTURE_DONE;
     }

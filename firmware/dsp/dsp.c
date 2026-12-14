@@ -9,8 +9,10 @@
 #define U4RK_ALAW_A 87.6f
 #define U4RK_ALAW_LUT_SIZE 4096u
 #define U4RK_PI 3.14159265358979323846f
+#define U4RK_FFT_MIN_LENGTH 32u   /* shortest arm_rfft_fast_f32 */
 
 static arm_rfft_fast_instance_f32 rfft;
+static uint32_t rfft_length;
 static float32_t rfft_buffer[U4RK_SAMPLE_COUNT]
     __attribute__((aligned(16)));
 static float32_t envelope_buffer[U4RK_SAMPLE_COUNT]
@@ -23,8 +25,27 @@ static uint32_t elapsed_us(uint64_t start) {
     return (uint32_t)(time_us_64() - start);
 }
 
+uint32_t u4rk_dsp_fft_length(uint32_t sample_count) {
+    uint32_t length = U4RK_FFT_MIN_LENGTH;
+    while (length < sample_count && length < U4RK_SAMPLE_COUNT) {
+        length *= 2u;
+    }
+    return length;
+}
+
+static bool select_rfft(uint32_t length) {
+    if (length == rfft_length) {
+        return true;
+    }
+    if (arm_rfft_fast_init_f32(&rfft, (uint16_t)length) != ARM_MATH_SUCCESS) {
+        return false;
+    }
+    rfft_length = length;
+    return true;
+}
+
 bool u4rk_dsp_init(void) {
-    if (arm_rfft_fast_init_4096_f32(&rfft) != ARM_MATH_SUCCESS) {
+    if (!select_rfft(U4RK_SAMPLE_COUNT)) {
         return false;
     }
 
@@ -61,16 +82,24 @@ float u4rk_dsp_extract(const uint16_t *dma_samples, uint16_t *raw_out,
 }
 
 void u4rk_dsp_envelope(const uint16_t *dma_samples, uint16_t *raw_out,
-                       float reference, bool make_alaw,
-                       float **envelope_out, uint8_t **alaw_out,
+                       uint32_t sample_count, float reference,
+                       bool make_alaw, float **envelope_out, uint8_t **alaw_out,
                        bool *saturated, u4rk_dsp_metrics_t *metrics) {
     memset(metrics, 0, sizeof(*metrics));
     uint64_t total_started = time_us_64();
     uint64_t stage_started = total_started;
 
-    float mean = u4rk_dsp_extract(dma_samples, raw_out, U4RK_SAMPLE_COUNT);
-    for (uint32_t i = 0; i < U4RK_SAMPLE_COUNT; ++i) {
+    /* Shorter windows use a shorter FFT, zero-padded to a power of two. Every
+     * length from 32 to 4096 is supported, so this cannot fail. */
+    uint32_t fft_length = u4rk_dsp_fft_length(sample_count);
+    (void)select_rfft(fft_length);
+
+    float mean = u4rk_dsp_extract(dma_samples, raw_out, sample_count);
+    for (uint32_t i = 0; i < sample_count; ++i) {
         rfft_buffer[i] = (float32_t)raw_out[i] - mean;
+    }
+    for (uint32_t i = sample_count; i < fft_length; ++i) {
+        rfft_buffer[i] = 0.0f;
     }
     metrics->dc_mean = mean;
     metrics->preprocess_us = elapsed_us(stage_started);
@@ -86,7 +115,7 @@ void u4rk_dsp_envelope(const uint16_t *dma_samples, uint16_t *raw_out,
      * by -j maps (real + j*imag) to (imag - j*real). */
     envelope_buffer[0] = 0.0f;
     envelope_buffer[1] = 0.0f;
-    for (uint32_t i = 1; i < U4RK_SAMPLE_COUNT / 2u; ++i) {
+    for (uint32_t i = 1; i < fft_length / 2u; ++i) {
         float32_t real = envelope_buffer[2u * i];
         float32_t imag = envelope_buffer[2u * i + 1u];
         envelope_buffer[2u * i] = imag;
@@ -100,7 +129,7 @@ void u4rk_dsp_envelope(const uint16_t *dma_samples, uint16_t *raw_out,
 
     stage_started = time_us_64();
     metrics->envelope_peak = 0.0f;
-    for (uint32_t i = 0; i < U4RK_SAMPLE_COUNT; ++i) {
+    for (uint32_t i = 0; i < sample_count; ++i) {
         float32_t real = (float32_t)raw_out[i] - mean;
         float32_t quadrature = rfft_buffer[i];
         float32_t magnitude = sqrtf(real * real + quadrature * quadrature);
@@ -115,7 +144,7 @@ void u4rk_dsp_envelope(const uint16_t *dma_samples, uint16_t *raw_out,
     if (make_alaw) {
         stage_started = time_us_64();
         float inv_reference = 1.0f / reference;
-        for (uint32_t i = 0; i < U4RK_SAMPLE_COUNT; ++i) {
+        for (uint32_t i = 0; i < sample_count; ++i) {
             float normalized = envelope_buffer[i] * inv_reference;
             if (normalized > 1.0f) {
                 normalized = 1.0f;
