@@ -19,3 +19,4 @@ automatic shields license badge is not informative.
 ## Follow-up (same day)
 - Added a badge for the OSII ultrasound Matrix room
   (`#osii-ultrasound:matrix.org`), next to the existing Matrix badge.
+- Removed the Patreon and Ko-fi badges (maintainer request).
