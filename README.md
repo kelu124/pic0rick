@@ -1,11 +1,17 @@
-![GitHub repo size](https://img.shields.io/github/repo-size/kelu124/pic0rick?style=plastic)
-![GitHub language count](https://img.shields.io/github/languages/count/kelu124/pic0rick?style=plastic)
-![GitHub top language](https://img.shields.io/github/languages/top/kelu124/pic0rick?style=plastic)
-![GitHub last commit](https://img.shields.io/github/last-commit/kelu124/pic0rick?color=red&style=plastic)
+[![OSHWA FR000023](https://img.shields.io/badge/OSHW-FR000023-blue.svg)](https://certification.oshwa.org/fr000023.html)
+[![Hardware license: TAPR OHL](https://img.shields.io/badge/hardware-TAPR--OHL--1.0-blue.svg)](LICENSE.txt)
+[![Software license: GPL v3+](https://img.shields.io/badge/software-GPL--3.0--or--later-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
+[![Docs license: CC BY-SA 3.0](https://img.shields.io/badge/docs-CC--BY--SA--3.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/3.0/)
 
-[![Slack replacement](https://badgen.net/badge/icon/Matrix.org?icon=matrix&label)](https://matrix.to/#/!dEbJSiragnEvzVBdUa:matrix.org?via=matrix.org)
-[![made-with-Markdown](https://img.shields.io/badge/Made%20with-Markdown-1f425f.svg)](http://commonmark.org)
+[![Firmware build](https://github.com/kelu124/pic0rick/actions/workflows/firmware.yml/badge.svg?branch=main)](https://github.com/kelu124/pic0rick/actions/workflows/firmware.yml)
+[![Latest firmware](https://img.shields.io/github/v/release/kelu124/pic0rick?label=firmware)](https://github.com/kelu124/pic0rick/releases/latest)
+![GitHub last commit](https://img.shields.io/github/last-commit/kelu124/pic0rick)
 
+[![Website: un0rick.cc](https://img.shields.io/badge/website-un0rick.cc-green.svg)](https://un0rick.cc)
+[![Documentation](https://img.shields.io/badge/documentation-pic0rick-green.svg)](https://un0rick.cc/pic0rick)
+[![Email: kelu@un0rick.cc](https://img.shields.io/badge/email-kelu%40un0rick.cc-informational.svg)](mailto:kelu@un0rick.cc)
+[![Matrix chat](https://badgen.net/badge/icon/Matrix.org?icon=matrix&label)](https://matrix.to/#/!dEbJSiragnEvzVBdUa:matrix.org?via=matrix.org)
+[![Buy on Tindie](https://img.shields.io/badge/Tindie-store-17aeb9.svg)](https://www.tindie.com/stores/kelu124/)
 
 # the _pic0rick_ project
 

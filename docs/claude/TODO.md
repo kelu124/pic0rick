@@ -13,6 +13,13 @@ discoveries logged since.
 
 ---
 
+## Licensing
+
+- [ ] **[maintainer]** Docs license mismatch: README (text + badge) and
+  `CONTRIBUTING.md` say CC BY-SA 3.0, the OSHWA FR000023 listing says 4.0.
+- [ ] **[claude]** Add the GPL-3.0 text for the software (e.g.
+  `firmware/LICENSE`, `python/LICENSE`); only the TAPR OHL is tracked.
+
 ## Firmware
 
 - [ ] **[maintainer]** Confirm the DMA-timeout race fix is wanted: insert
