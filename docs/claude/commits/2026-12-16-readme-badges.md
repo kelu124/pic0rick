@@ -15,3 +15,7 @@ automatic shields license badge is not informative.
 ## Open (see TODO.md)
 - Docs license: README/CONTRIBUTING say CC BY-SA 3.0, OSHWA listing says 4.0.
 - No GPL text tracked in the repo for the software.
+
+## Follow-up (same day)
+- Added a badge for the OSII ultrasound Matrix room
+  (`#osii-ultrasound:matrix.org`), next to the existing Matrix badge.
